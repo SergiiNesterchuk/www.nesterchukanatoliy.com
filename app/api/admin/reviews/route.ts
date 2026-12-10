@@ -6,15 +6,24 @@ import { successResponse, errorResponse } from "@/shared/api-response";
 export const GET = adminGuard(async (req: NextRequest) => {
   try {
     const status = req.nextUrl.searchParams.get("status") || "";
-    const where = status && status !== "all" ? { status } : {};
+    // "replies_pending" — відгуки, під якими є відповіді покупців на модерації
+    const where = status === "replies_pending"
+      ? { replies: { some: { status: "pending" } } }
+      : status && status !== "all" ? { status } : {};
 
-    const reviews = await prisma.productReview.findMany({
-      where,
-      include: { product: { select: { name: true, slug: true } } },
-      orderBy: { createdAt: "desc" },
-      take: 100,
-    });
-    return successResponse(reviews);
+    const [reviews, pendingReplies] = await Promise.all([
+      prisma.productReview.findMany({
+        where,
+        include: {
+          product: { select: { name: true, slug: true } },
+          replies: { orderBy: { createdAt: "asc" } },
+        },
+        orderBy: { createdAt: "desc" },
+        take: 100,
+      }),
+      prisma.reviewReply.count({ where: { status: "pending" } }),
+    ]);
+    return successResponse(reviews, { counts: { pendingReplies } });
   } catch (error) {
     return errorResponse(error);
   }

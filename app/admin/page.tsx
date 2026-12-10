@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { prisma } from "@/shared/db";
 import {
   Package,
@@ -7,6 +8,7 @@ import {
 } from "lucide-react";
 import { SyncFromProductionButton } from "@/components/admin/SyncFromProductionButton";
 import { isStaging } from "@/shared/features";
+import { crmProblemWhere } from "@/shared/crm-sync-problems";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +20,7 @@ async function getStats() {
       pendingSync,
       paidNotSynced,
       recentErrors,
+      crmProblems,
     ] = await Promise.all([
       prisma.product.count({ where: { isActive: true } }),
       prisma.order.count(),
@@ -32,11 +35,12 @@ async function getStats() {
           createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
         },
       }),
+      prisma.order.count({ where: crmProblemWhere() }),
     ]);
 
-    return { totalProducts, totalOrders, pendingSync, paidNotSynced, recentErrors };
+    return { totalProducts, totalOrders, pendingSync, paidNotSynced, recentErrors, crmProblems };
   } catch {
-    return { totalProducts: 0, totalOrders: 0, pendingSync: 0, paidNotSynced: 0, recentErrors: 0 };
+    return { totalProducts: 0, totalOrders: 0, pendingSync: 0, paidNotSynced: 0, recentErrors: 0, crmProblems: 0 };
   }
 }
 
@@ -94,6 +98,18 @@ export default async function AdminDashboard() {
       {isStaging && (
         <div className="mt-6">
           <SyncFromProductionButton />
+        </div>
+      )}
+
+      {stats.crmProblems > 0 && (
+        <div className="mt-6 bg-red-50 border border-red-200 rounded-lg p-4">
+          <div className="flex items-center gap-2 text-red-700 font-medium">
+            <AlertTriangle className="h-5 w-5" />
+            {stats.crmProblems} замовлень з проблемами синхронізації KeyCRM
+          </div>
+          <Link href="/admin/orders?crm=problems" className="text-sm text-red-600 hover:underline mt-1 block">
+            Переглянути замовлення та причини &rarr;
+          </Link>
         </div>
       )}
 

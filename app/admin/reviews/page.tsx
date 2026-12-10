@@ -4,7 +4,16 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { adminFetch } from "@/shared/admin-fetch";
-import { Star, Check, X, Trash2, Pencil, Plus } from "lucide-react";
+import { Star, Check, X, Trash2, Pencil, Plus, MessageCircle } from "lucide-react";
+
+interface ReviewReply {
+  id: string;
+  authorName: string;
+  text: string;
+  status: string;
+  source: string;
+  createdAt: string;
+}
 
 interface Review {
   id: string;
@@ -17,7 +26,10 @@ interface Review {
   displayDate: string | null;
   createdAt: string;
   product: { name: string; slug: string };
+  replies: ReviewReply[];
 }
+
+const REPLY_STATUS_LABELS: Record<string, string> = { pending: "На модерації", rejected: "Відхилено" };
 
 export default function AdminReviewsPage() {
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -33,6 +45,12 @@ export default function AdminReviewsPage() {
   const [createForm, setCreateForm] = useState({ customerName: "", rating: 5, text: "", displayDate: "" });
 
   const [loadError, setLoadError] = useState("");
+  const [pendingReplies, setPendingReplies] = useState(0);
+
+  // Reply form
+  const [replyingId, setReplyingId] = useState<string | null>(null);
+  const [replyForm, setReplyForm] = useState({ authorName: "Адміністратор", text: "" });
+  const [replyError, setReplyError] = useState("");
 
   const load = (status: string) => {
     setLoading(true);
@@ -41,7 +59,10 @@ export default function AdminReviewsPage() {
     adminFetch(`/api/admin/reviews?status=${status}`)
       .then((r) => r.json())
       .then((d) => {
-        if (d.success) setReviews(d.data);
+        if (d.success) {
+          setReviews(d.data);
+          setPendingReplies(d.meta?.counts?.pendingReplies ?? 0);
+        }
         else setLoadError(d.error?.message || "Помилка");
       })
       .catch(() => setLoadError("Не вдалося завантажити відгуки."))
@@ -62,6 +83,43 @@ export default function AdminReviewsPage() {
   const deleteReview = async (id: string) => {
     if (!confirm("Видалити відгук?")) return;
     await adminFetch(`/api/admin/reviews/${id}`, { method: "DELETE" });
+    load(filter);
+  };
+
+  const sendReply = async (reviewId: string) => {
+    if (!replyForm.text.trim()) return;
+    setSaving(true);
+    setReplyError("");
+    try {
+      const res = await adminFetch(`/api/admin/reviews/${reviewId}/replies`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(replyForm),
+      });
+      const d = await res.json();
+      if (!d.success) { setReplyError(d.error?.message || "Помилка"); return; }
+      setReplyingId(null);
+      setReplyForm({ ...replyForm, text: "" });
+      load(filter);
+    } catch {
+      setReplyError("Не вдалося відправити відповідь.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const updateReplyStatus = async (id: string, status: string) => {
+    await adminFetch(`/api/admin/review-replies/${id}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    load(filter);
+  };
+
+  const deleteReply = async (id: string) => {
+    if (!confirm("Видалити відповідь?")) return;
+    await adminFetch(`/api/admin/review-replies/${id}`, { method: "DELETE" });
     load(filter);
   };
 
@@ -152,10 +210,13 @@ export default function AdminReviewsPage() {
       )}
 
       {/* Filter tabs */}
-      <div className="flex gap-2 mb-4">
-        {["pending", "approved", "rejected"].map((s) => (
+      <div className="flex flex-wrap gap-2 mb-4">
+        {["pending", "approved", "rejected", "replies_pending"].map((s) => (
           <button key={s} onClick={() => setFilter(s)} className={`px-3 py-1.5 rounded-full text-sm border ${filter === s ? "bg-green-600 text-white border-green-600" : "bg-white text-gray-600 border-gray-300"}`}>
-            {s === "pending" ? "На модерації" : s === "approved" ? "Опубліковані" : "Відхилені"}
+            {s === "pending" ? "На модерації" : s === "approved" ? "Опубліковані" : s === "rejected" ? "Відхилені" : "Відповіді на модерації"}
+            {s === "replies_pending" && pendingReplies > 0 && (
+              <span className={`ml-1.5 inline-flex min-w-5 justify-center rounded-full px-1.5 text-xs ${filter === s ? "bg-white text-green-700" : "bg-red-500 text-white"}`}>{pendingReplies}</span>
+            )}
           </button>
         ))}
       </div>
@@ -211,6 +272,62 @@ export default function AdminReviewsPage() {
                       {r.product.name} • {new Date(r.displayDate || r.createdAt).toLocaleString("uk-UA")}
                     </p>
                     <p className="text-sm text-gray-700">{r.text}</p>
+
+                    {r.replies.length > 0 && (
+                      <div className="mt-3 space-y-2 border-l-2 border-gray-100 pl-3">
+                        {r.replies.map((reply) => (
+                          <div key={reply.id} className={`flex items-start justify-between gap-2 ${reply.status === "rejected" ? "opacity-50" : ""}`}>
+                            <div className="flex-1">
+                              <div className="flex flex-wrap items-center gap-2 mb-0.5">
+                                <span className="font-medium text-sm text-gray-900">{reply.authorName}</span>
+                                {reply.source === "admin" && <span className="text-xs bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded">Адмін</span>}
+                                {REPLY_STATUS_LABELS[reply.status] && (
+                                  <span className={`text-xs px-1.5 py-0.5 rounded ${reply.status === "pending" ? "bg-yellow-50 text-yellow-700" : "bg-gray-100 text-gray-500"}`}>
+                                    {REPLY_STATUS_LABELS[reply.status]}
+                                  </span>
+                                )}
+                                <span className="text-xs text-gray-400">{new Date(reply.createdAt).toLocaleString("uk-UA")}</span>
+                              </div>
+                              <p className="text-sm text-gray-700 whitespace-pre-line">{reply.text}</p>
+                            </div>
+                            <div className="flex gap-1 flex-shrink-0">
+                              {reply.status !== "approved" && (
+                                <Button size="sm" variant="ghost" onClick={() => updateReplyStatus(reply.id, "approved")} title="Опублікувати відповідь">
+                                  <Check className="h-4 w-4 text-green-600" />
+                                </Button>
+                              )}
+                              {reply.status === "pending" && (
+                                <Button size="sm" variant="ghost" onClick={() => updateReplyStatus(reply.id, "rejected")} title="Відхилити відповідь">
+                                  <X className="h-4 w-4 text-red-500" />
+                                </Button>
+                              )}
+                              <Button size="sm" variant="ghost" onClick={() => deleteReply(reply.id)} title="Видалити відповідь">
+                                <Trash2 className="h-4 w-4 text-gray-400" />
+                              </Button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
+                    {replyingId === r.id ? (
+                      <div className="mt-3 space-y-2 bg-gray-50 rounded-lg p-3">
+                        <Input id={`replyName-${r.id}`} label="Від імені" value={replyForm.authorName} onChange={(e) => setReplyForm({ ...replyForm, authorName: e.target.value })} />
+                        <textarea value={replyForm.text} onChange={(e) => setReplyForm({ ...replyForm, text: e.target.value })} rows={3} placeholder="Текст відповіді" className="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm" />
+                        {replyError && <p className="text-xs text-red-600">{replyError}</p>}
+                        <p className="text-xs text-gray-400">
+                          {r.status === "approved" ? "Відповідь одразу з'явиться на сайті з позначкою «Відповідь магазину»." : "Відповідь з'явиться на сайті, коли відгук буде опубліковано."}
+                        </p>
+                        <div className="flex gap-2">
+                          <Button size="sm" loading={saving} onClick={() => sendReply(r.id)}>Відповісти</Button>
+                          <Button size="sm" variant="outline" onClick={() => { setReplyingId(null); setReplyError(""); }}>Скасувати</Button>
+                        </div>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => { setReplyingId(r.id); setReplyError(""); }} className="mt-2 inline-flex items-center gap-1 text-sm text-green-700 hover:text-green-800">
+                        <MessageCircle className="h-4 w-4" /> Відповісти
+                      </button>
+                    )}
                   </div>
                   <div className="flex gap-1 flex-shrink-0">
                     <Button size="sm" variant="ghost" onClick={() => startEdit(r)} title="Редагувати">

@@ -15,6 +15,7 @@ export interface ApiResponse<T> {
     page?: number;
     pages?: number;
     limit?: number;
+    counts?: Record<string, number>;
   };
 }
 

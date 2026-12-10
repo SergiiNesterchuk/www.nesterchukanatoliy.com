@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/shared/db";
 import { adminGuard } from "@/shared/admin-auth";
 import { successResponse, errorResponse } from "@/shared/api-response";
+import { crmProblemWhere, describeCrmSyncProblem } from "@/shared/crm-sync-problems";
 
 export const GET = adminGuard(async (req: NextRequest) => {
   try {
@@ -10,10 +11,13 @@ export const GET = adminGuard(async (req: NextRequest) => {
     const limit = parseInt(url.searchParams.get("limit") || "50", 10);
     const search = url.searchParams.get("search") || "";
     const status = url.searchParams.get("status") || "";
+    const crm = url.searchParams.get("crm") || "";
     const skip = (page - 1) * limit;
 
     const where: Record<string, unknown> = {};
     if (status) where.status = status;
+    // AND, щоб OR пошуку не конфліктував з OR фільтра проблем
+    if (crm === "problems") where.AND = [crmProblemWhere()];
     if (search) {
       where.OR = [
         { orderNumber: { contains: search, mode: "insensitive" } },
@@ -23,7 +27,7 @@ export const GET = adminGuard(async (req: NextRequest) => {
       ];
     }
 
-    const [items, total] = await Promise.all([
+    const [rows, total, crmProblems] = await Promise.all([
       prisma.order.findMany({
         where,
         include: { items: true },
@@ -32,9 +36,11 @@ export const GET = adminGuard(async (req: NextRequest) => {
         take: limit,
       }),
       prisma.order.count({ where }),
+      prisma.order.count({ where: crmProblemWhere() }),
     ]);
 
-    return successResponse(items, { total, page, pages: Math.ceil(total / limit) });
+    const items = rows.map((o) => ({ ...o, crmSyncIssue: describeCrmSyncProblem(o) }));
+    return successResponse(items, { total, page, pages: Math.ceil(total / limit), counts: { crmProblems } });
   } catch (error) {
     return errorResponse(error);
   }

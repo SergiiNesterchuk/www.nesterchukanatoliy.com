@@ -92,6 +92,8 @@ export class KeyCRMService {
 
       // Перевірити чи payments створились і отримати keycrmPaymentId
       let keycrmPaymentId: string | undefined;
+      // Замовлення в KeyCRM вже створене, але оплата могла не прикріпитись — показуємо це в адмінці
+      let paymentWarning: string | null = null;
       try {
         const fullOrder = await this.client.request<{ payments?: Array<{ id: number; status: string; payment_method_id?: number; payment_method?: string }> }>(
           "GET",
@@ -162,9 +164,9 @@ export class KeyCRMService {
           }
         }
       } catch (e) {
-        logger.warn("createOrder: could not fetch/attach payments", {
-          orderId, error: e instanceof Error ? e.message : String(e),
-        });
+        const msg = e instanceof Error ? e.message : String(e);
+        paymentWarning = `Замовлення створено в KeyCRM, але оплату не перевірено/не прикріплено: ${msg}`.substring(0, 500);
+        logger.warn("createOrder: could not fetch/attach payments", { orderId, error: msg });
       }
 
       await OrderRepository.updateKeycrmSync(orderId, {
@@ -172,7 +174,7 @@ export class KeyCRMService {
         keycrmBuyerId: String(keycrmOrder.buyer_id),
         keycrmPaymentId,
         keycrmSyncStatus: "synced",
-        keycrmSyncError: null,
+        keycrmSyncError: paymentWarning,
       });
 
       logger.info("Order synced to KeyCRM", {

@@ -22,7 +22,14 @@ export async function GET(request: NextRequest) {
     prisma.productReview.findMany({
       where: { productId, status: "approved" },
       orderBy: [{ displayDate: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
-      select: { id: true, customerName: true, rating: true, text: true, displayDate: true, createdAt: true },
+      select: {
+        id: true, customerName: true, rating: true, text: true, displayDate: true, createdAt: true,
+        replies: {
+          where: { status: "approved" },
+          orderBy: { createdAt: "asc" },
+          select: { id: true, authorName: true, text: true, source: true, createdAt: true },
+        },
+      },
       skip: offset,
       take: limit,
     }),

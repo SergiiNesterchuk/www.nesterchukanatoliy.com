@@ -121,6 +121,15 @@ export const POST = adminGuard(async (_req: NextRequest) => {
     for (const row of reviews) await prisma.productReview.create({ data: row });
     counts.reviews = reviews.length;
 
+    // Review Replies — таблиці може ще не бути в production (нова фіча)
+    try {
+      const replies = await prodPrisma.reviewReply.findMany();
+      for (const row of replies) await prisma.reviewReply.create({ data: row });
+      counts.reviewReplies = replies.length;
+    } catch {
+      counts.reviewReplies = 0;
+    }
+
     // Order Counter
     const counter = await prodPrisma.orderCounter.findFirst();
     if (counter) {

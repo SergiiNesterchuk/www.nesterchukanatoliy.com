@@ -398,9 +398,27 @@ model ProductReview {
   source       String    @default("customer") // customer, admin
   displayDate  DateTime?  // admin-controlled display date; fallback to createdAt
   approvedAt   DateTime?
+  replies      ReviewReply[]
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
   @@index([productId, status])
+  @@index([status])
+}
+
+model ReviewReply {
+  id          String        @id @default(cuid())
+  reviewId    String
+  review      ProductReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  authorName  String
+  authorEmail String?
+  text        String        @db.Text
+  status      String        @default("pending") // pending, approved, rejected
+  source      String        @default("customer") // customer, admin
+  approvedAt  DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  @@index([reviewId, status])
   @@index([status])
 }

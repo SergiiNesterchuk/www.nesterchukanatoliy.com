@@ -32,6 +32,7 @@ interface OrderDetail {
   keycrmSyncStatus: string;
   keycrmSyncError: string | null;
   keycrmSyncRetries: number;
+  crmSyncIssue: string | null;
   createdAt: string;
   items: Array<{
     id: string;
@@ -67,6 +68,7 @@ export default function AdminOrderDetailPage() {
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [retrying, setRetrying] = useState(false);
+  const [retryResult, setRetryResult] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     fetch(`/api/admin/orders/${id}`)
@@ -77,11 +79,18 @@ export default function AdminOrderDetailPage() {
 
   const retrySync = async () => {
     setRetrying(true);
+    setRetryResult(null);
     try {
-      await fetch(`/api/admin/orders/${id}/retry-sync`, { method: "POST" });
+      const retryRes = await fetch(`/api/admin/orders/${id}/retry-sync`, { method: "POST" });
+      const retryData = await retryRes.json().catch(() => null);
+      setRetryResult(retryData?.success
+        ? { ok: true, text: "Синхронізацію виконано" }
+        : { ok: false, text: retryData?.error?.message || `Помилка ${retryRes.status}` });
       const res = await fetch(`/api/admin/orders/${id}`);
       const d = await res.json();
       if (d.success) setOrder(d.data);
+    } catch {
+      setRetryResult({ ok: false, text: "Не вдалося виконати запит" });
     } finally {
       setRetrying(false);
     }
@@ -123,15 +132,22 @@ export default function AdminOrderDetailPage() {
         <div className="bg-white rounded-xl border p-4">
           <div className="text-sm text-gray-500 mb-1">CRM Sync</div>
           {statusBadge(order.keycrmSyncStatus, CRM_SYNC_STATUSES,
+            order.crmSyncIssue && order.keycrmSyncStatus === "synced" ? "bg-orange-100 text-orange-800" :
             order.keycrmSyncStatus === "synced" ? "bg-green-100 text-green-800" :
             order.keycrmSyncStatus === "failed" ? "bg-red-100 text-red-800" : "bg-yellow-100 text-yellow-800"
           )}
           {order.keycrmOrderId && <div className="text-xs text-gray-400 mt-1">CRM ID: {order.keycrmOrderId}</div>}
-          {order.keycrmSyncError && <div className="text-xs text-red-500 mt-1">{order.keycrmSyncError}</div>}
-          {(order.keycrmSyncStatus === "pending" || order.keycrmSyncStatus === "failed") && (
+          {(order.crmSyncIssue || order.keycrmSyncError) && (
+            <div className="text-xs text-red-600 mt-1 break-words">{order.crmSyncIssue || order.keycrmSyncError}</div>
+          )}
+          {order.keycrmSyncRetries > 0 && <div className="text-xs text-gray-400 mt-1">Спроб: {order.keycrmSyncRetries}</div>}
+          {(order.keycrmSyncStatus === "pending" || order.keycrmSyncStatus === "failed" || order.crmSyncIssue) && (
             <Button size="sm" variant="outline" className="mt-2" loading={retrying} onClick={retrySync}>
               Retry sync
             </Button>
+          )}
+          {retryResult && (
+            <div className={`text-xs mt-1 break-words ${retryResult.ok ? "text-green-600" : "text-red-600"}`}>{retryResult.text}</div>
           )}
         </div>
       </div>

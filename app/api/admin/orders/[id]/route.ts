@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { prisma } from "@/shared/db";
 import { adminGuard } from "@/shared/admin-auth";
 import { successResponse, errorResponse } from "@/shared/api-response";
+import { describeCrmSyncProblem } from "@/shared/crm-sync-problems";
 
 export const GET = adminGuard(async (
   _req: NextRequest,
@@ -24,7 +25,7 @@ export const GET = adminGuard(async (
       take: 20,
     });
 
-    return successResponse({ ...order, integrationLogs });
+    return successResponse({ ...order, integrationLogs, crmSyncIssue: describeCrmSyncProblem(order) });
   } catch (error) {
     return errorResponse(error);
   }
