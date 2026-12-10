@@ -13,7 +13,14 @@ export interface YouTubeVideoMeta {
 }
 
 export const YOUTUBE_VIDEOS: Record<string, YouTubeVideoMeta> = {
-  // Чекають підтвердження власника — див. звіт:
-  // R3sggjXfves — набір бордоської суміші
-  // yXwPjVnU8AY — стаття про бордоську суміш
+  // Сторінка набору бордоської суміші
+  R3sggjXfves: {
+    name: "Детальна відео інструкція по приготуванню Бордоської 3% рідини",
+    uploadDate: "2026-12-06T10:00:09Z",
+  },
+  // Стаття «Як приготувати Бордоську суміш»
+  yXwPjVnU8AY: {
+    name: "Приготування бордоської 3% рідини",
+    uploadDate: "2024-03-11T08:30:56Z",
+  },
 };

@@ -13,8 +13,16 @@ function xml(value: string): string {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&apos;")
     // символи, недопустимі в XML 1.0
-    // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+}
+
+// Емодзі (з модифікаторами, ZWJ, прапорами, keycap) — у фіді Merchant Center вони небажані
+// ©, ®, ™ формально теж pictographic, але це не емодзі — лишаємо
+const EMOJI_RE = /(?![©®™])\p{Extended_Pictographic}|[\p{Regional_Indicator}\u{1F3FB}-\u{1F3FF}\u200D\uFE0E\uFE0F\u20E3]/gu;
+
+/** Текст для фіду: без емодзі, зайвих пробілів і пробілів на краях. Дані на сайті не змінюються. */
+function feedText(value: string): string {
+  return value.replace(EMOJI_RE, "").replace(/\s+/g, " ").trim();
 }
 
 function merchantPrice(kopiyky: number): string {
@@ -32,7 +40,8 @@ export async function GET() {
   const items = products
     .filter((p) => p.images.length > 0) // g:image_link обов'язковий
     .map((p) => {
-      const description = htmlToPlainText(p.description) || htmlToPlainText(p.shortDescription) || p.name;
+      const title = feedText(p.name);
+      const description = feedText(htmlToPlainText(p.description) || htmlToPlainText(p.shortDescription)) || title;
       // Як на сторінці (PriceDisplay): compareAtPrice > price — це стара ціна, price — поточна
       const hasDiscount = typeof p.compareAtPrice === "number" && p.compareAtPrice > p.price;
       const [cover, ...rest] = p.images.map((img) => absoluteUrl(img.url));
@@ -42,7 +51,7 @@ export async function GET() {
       return [
         "    <item>",
         `      <g:id>${xml(p.sku)}</g:id>`,
-        `      <title>${xml(p.name)}</title>`,
+        `      <title>${xml(title)}</title>`,
         `      <description>${xml(description)}</description>`,
         `      <link>${xml(pageUrl(p.slug))}</link>`,
         `      <g:image_link>${xml(cover)}</g:image_link>`,
