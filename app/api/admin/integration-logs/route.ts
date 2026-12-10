@@ -31,7 +31,8 @@ export const POST = adminGuard(async (req: NextRequest) => {
 
     if (action === "resolve_all") {
       const result = await prisma.integrationLog.updateMany({
-        where: { isResolved: false, responseStatus: { gte: 400 } },
+        // включно з мережевими помилками без HTTP-статусу (таймаут тощо)
+        where: { isResolved: false, OR: [{ responseStatus: { gte: 400 } }, { errorMessage: { not: null } }] },
         data: { isResolved: true, resolvedAt: new Date() },
       });
       return successResponse({ resolved: result.count });

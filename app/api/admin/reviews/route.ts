@@ -16,7 +16,7 @@ export const GET = adminGuard(async (req: NextRequest) => {
         where,
         include: {
           product: { select: { name: true, slug: true } },
-          replies: { orderBy: { createdAt: "asc" } },
+          replies: { orderBy: { createdAt: "desc" } },
         },
         orderBy: { createdAt: "desc" },
         take: 100,

@@ -92,7 +92,8 @@ export class OrderRepository {
   ) {
     return prisma.order.update({
       where: { id },
-      data,
+      // Нова спроба синхронізації скидає ручну позначку "вирішено" — свіжа помилка знову буде видна
+      data: { ...data, keycrmSyncResolvedAt: null },
     });
   }
 

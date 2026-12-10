@@ -149,6 +149,7 @@ model Order {
   keycrmSyncStatus   String       @default("pending") // pending, synced, failed, not_required
   keycrmSyncError    String?
   keycrmSyncRetries  Int          @default(0)
+  keycrmSyncResolvedAt DateTime?  // адмін позначив проблему синхронізації вирішеною; скидається при наступній зміні sync-статусу
   idempotencyKey     String       @unique
   utmSource          String?
   utmMedium          String?

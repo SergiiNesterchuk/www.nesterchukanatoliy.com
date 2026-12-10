@@ -9,6 +9,8 @@ import {
 import { SyncFromProductionButton } from "@/components/admin/SyncFromProductionButton";
 import { isStaging } from "@/shared/features";
 import { crmProblemWhere } from "@/shared/crm-sync-problems";
+import { ResolveAllButton } from "./integration-logs/ResolveAllButton";
+import { ResolveCrmProblemsButton } from "@/components/admin/ResolveCrmProblemsButton";
 
 export const dynamic = "force-dynamic";
 
@@ -24,9 +26,9 @@ async function getStats() {
     ] = await Promise.all([
       prisma.product.count({ where: { isActive: true } }),
       prisma.order.count(),
-      prisma.order.count({ where: { keycrmSyncStatus: "pending", paymentStatus: "paid" } }),
+      prisma.order.count({ where: { keycrmSyncStatus: "pending", paymentStatus: "paid", keycrmSyncResolvedAt: null } }),
       prisma.order.count({
-        where: { paymentStatus: "paid", keycrmSyncStatus: { in: ["pending", "failed"] } },
+        where: { paymentStatus: "paid", keycrmSyncStatus: { in: ["pending", "failed"] }, keycrmSyncResolvedAt: null },
       }),
       prisma.integrationLog.count({
         where: {
@@ -107,9 +109,12 @@ export default async function AdminDashboard() {
             <AlertTriangle className="h-5 w-5" />
             {stats.crmProblems} замовлень з проблемами синхронізації KeyCRM
           </div>
-          <Link href="/admin/orders?crm=problems" className="text-sm text-red-600 hover:underline mt-1 block">
-            Переглянути замовлення та причини &rarr;
-          </Link>
+          <div className="flex flex-wrap items-center gap-3 mt-2">
+            <Link href="/admin/orders?crm=problems" className="text-sm text-red-600 hover:underline">
+              Переглянути замовлення та причини &rarr;
+            </Link>
+            <ResolveCrmProblemsButton count={stats.crmProblems} />
+          </div>
         </div>
       )}
 
@@ -119,9 +124,12 @@ export default async function AdminDashboard() {
             <AlertTriangle className="h-5 w-5" />
             {stats.recentErrors} помилок інтеграції за останні 24 години
           </div>
-          <a href="/admin/integration-logs" className="text-sm text-red-600 hover:underline mt-1 block">
-            Переглянути логи &rarr;
-          </a>
+          <div className="flex flex-wrap items-center gap-3 mt-2">
+            <Link href="/admin/integration-logs" className="text-sm text-red-600 hover:underline">
+              Переглянути логи &rarr;
+            </Link>
+            <ResolveAllButton count={stats.recentErrors} />
+          </div>
         </div>
       )}
     </div>

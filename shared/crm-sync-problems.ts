@@ -6,6 +6,9 @@
  *  - "pending" довше за CRM_STALE_PENDING_MINUTES (фонова синхронізація не відпрацювала
  *    і не залишила помилки — напр. рестарт сервера посеред запиту);
  *  - "synced", але з попередженням у keycrmSyncError (напр. оплата не прикріпилась).
+ *
+ * Замовлення, які адмін позначив вирішеними (keycrmSyncResolvedAt), не вважаються проблемою,
+ * доки синхронізація не змінить статус знову (OrderRepository.updateKeycrmSync скидає позначку).
  */
 import { crmSyncEnabled } from "@/shared/features";
 
@@ -14,6 +17,7 @@ export const CRM_STALE_PENDING_MINUTES = 15;
 export function crmProblemWhere(now = new Date()) {
   const staleBefore = new Date(now.getTime() - CRM_STALE_PENDING_MINUTES * 60 * 1000);
   return {
+    keycrmSyncResolvedAt: null,
     OR: [
       { keycrmSyncStatus: "failed" },
       { keycrmSyncStatus: "pending", updatedAt: { lt: staleBefore } },
@@ -26,11 +30,14 @@ interface SyncFields {
   keycrmSyncStatus: string;
   keycrmSyncError: string | null;
   keycrmSyncRetries: number;
+  keycrmSyncResolvedAt: Date | null;
   updatedAt: Date;
 }
 
 /** Людський опис проблеми синхронізації або null, якщо все гаразд. */
 export function describeCrmSyncProblem(order: SyncFields, now = new Date()): string | null {
+  if (order.keycrmSyncResolvedAt) return null;
+
   if (order.keycrmSyncStatus === "failed") {
     const reason = order.keycrmSyncError || "Причину не збережено — див. Integration Logs замовлення";
     const exhausted = order.keycrmSyncRetries >= 5

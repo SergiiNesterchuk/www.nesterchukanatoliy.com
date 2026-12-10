@@ -102,7 +102,7 @@ export async function POST(request: NextRequest) {
             // Позначити для retry — не ковтати мовчки
             await prisma.order.update({
               where: { id: order.id },
-              data: { keycrmSyncStatus: "failed", keycrmSyncError: `Checkout sync: ${String(e).substring(0, 400)}` },
+              data: { keycrmSyncStatus: "failed", keycrmSyncError: `Checkout sync: ${String(e).substring(0, 400)}`, keycrmSyncResolvedAt: null },
             }).catch(() => {});
           });
         });
@@ -138,7 +138,7 @@ export async function POST(request: NextRequest) {
           service.createOrder(order.id).catch(async (e) => {
             await prisma.order.update({
               where: { id: order.id },
-              data: { keycrmSyncStatus: "failed", keycrmSyncError: `Checkout sync: ${String(e).substring(0, 400)}` },
+              data: { keycrmSyncStatus: "failed", keycrmSyncError: `Checkout sync: ${String(e).substring(0, 400)}`, keycrmSyncResolvedAt: null },
             }).catch(() => {});
           });
         });
@@ -179,7 +179,7 @@ export async function POST(request: NextRequest) {
           service.createOrder(order.id).catch(async (e) => {
             await prisma.order.update({
               where: { id: order.id },
-              data: { keycrmSyncStatus: "failed", keycrmSyncError: `Checkout sync: ${String(e).substring(0, 400)}` },
+              data: { keycrmSyncStatus: "failed", keycrmSyncError: `Checkout sync: ${String(e).substring(0, 400)}`, keycrmSyncResolvedAt: null },
             }).catch(() => {});
           });
         });

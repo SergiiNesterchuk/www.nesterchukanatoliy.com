@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle } from "lucide-react";
+import { AlertTriangle, CheckCircle } from "lucide-react";
 import { Input } from "@/components/ui/Input";
 import { adminFetch } from "@/shared/admin-fetch";
 import { formatPrice } from "@/shared/money";
@@ -18,6 +18,7 @@ interface OrderRow {
   paymentStatus: string;
   keycrmSyncStatus: string;
   crmSyncIssue: string | null;
+  keycrmSyncResolvedAt: string | null;
   createdAt: string;
 }
 
@@ -29,6 +30,7 @@ export default function AdminOrdersPage() {
   const [onlyProblems, setOnlyProblems] = useState(false);
   const [crmProblems, setCrmProblems] = useState(0);
   const [loadError, setLoadError] = useState("");
+  const [resolving, setResolving] = useState<string | null>(null);
 
   const load = (q = "", problems = onlyProblems) => {
     setLoading(true);
@@ -57,6 +59,26 @@ export default function AdminOrdersPage() {
   }, []);
 
   const handleSearch = () => load(search);
+
+  // Позначити вирішеними: одне замовлення (id) або всі проблемні ("all")
+  const resolveSync = async (target: string) => {
+    if (target === "all" && !confirm(`Позначити всі ${crmProblems} проблем синхронізації як вирішені?`)) return;
+    setResolving(target);
+    try {
+      const res = await adminFetch("/api/admin/orders/resolve-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(target === "all" ? { all: true } : { ids: [target] }),
+      });
+      const d = await res.json();
+      if (!d.success) setLoadError(d.error?.message || "Не вдалося позначити вирішеним");
+      else load(search);
+    } catch {
+      setLoadError("Не вдалося позначити вирішеним");
+    } finally {
+      setResolving(null);
+    }
+  };
 
   const toggleProblems = (value: boolean) => {
     setOnlyProblems(value);
@@ -89,6 +111,13 @@ export default function AdminOrdersPage() {
         <button onClick={() => toggleProblems(true)} className={`px-3 py-1.5 rounded-full text-sm border ${onlyProblems ? "bg-red-600 text-white border-red-600" : "bg-white text-gray-600 border-gray-300"}`}>
           Проблеми з CRM{crmProblems > 0 ? ` (${crmProblems})` : ""}
         </button>
+        {onlyProblems && crmProblems > 0 && (
+          <button onClick={() => resolveSync("all")} disabled={resolving !== null}
+            className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+            <CheckCircle className="h-4 w-4 text-green-600" />
+            {resolving === "all" ? "Обробка..." : "Позначити всі вирішеними"}
+          </button>
+        )}
       </div>
 
       <div className="flex gap-2 mb-4">
@@ -140,12 +169,22 @@ export default function AdminOrdersPage() {
                   </td>
                   <td className="px-4 py-3 text-center max-w-[260px]">
                     {badge(order.keycrmSyncStatus, CRM_SYNC_STATUSES,
+                      order.keycrmSyncResolvedAt ? "bg-gray-100 text-gray-600" :
                       order.crmSyncIssue && order.keycrmSyncStatus === "synced" ? "bg-orange-100 text-orange-800" :
                       order.keycrmSyncStatus === "synced" ? "bg-green-100 text-green-800" :
                       order.keycrmSyncStatus === "failed" ? "bg-red-100 text-red-800" : "bg-yellow-100 text-yellow-800"
                     )}
                     {order.crmSyncIssue && (
-                      <div className="text-xs text-red-600 mt-1 text-left line-clamp-2" title={order.crmSyncIssue}>{order.crmSyncIssue}</div>
+                      <>
+                        <div className="text-xs text-red-600 mt-1 text-left line-clamp-2" title={order.crmSyncIssue}>{order.crmSyncIssue}</div>
+                        <button onClick={(e) => { e.stopPropagation(); resolveSync(order.id); }} disabled={resolving !== null}
+                          className="mt-1 inline-flex items-center gap-1 text-xs text-gray-500 hover:text-green-700 disabled:opacity-50">
+                          <CheckCircle className="h-3.5 w-3.5" /> {resolving === order.id ? "..." : "Вирішено"}
+                        </button>
+                      </>
+                    )}
+                    {order.keycrmSyncResolvedAt && (
+                      <div className="text-xs text-gray-400 mt-1">Позначено вирішеним</div>
                     )}
                   </td>
                   <td className="px-4 py-3 text-gray-500 text-xs">{new Date(order.createdAt).toLocaleDateString("uk-UA")}</td>

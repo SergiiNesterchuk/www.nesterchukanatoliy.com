@@ -1,6 +1,7 @@
 import { prisma } from "@/shared/db";
 import { AlertTriangle, CheckCircle, RefreshCw } from "lucide-react";
 import { ResolveAllButton } from "./ResolveAllButton";
+import { ResolveLogButton } from "./ResolveLogButton";
 
 export const dynamic = "force-dynamic";
 
@@ -13,9 +14,9 @@ export default async function AdminIntegrationLogsPage() {
     const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
 
     const [pendingSync, failedSync, paidNotSynced, recentErrors, recentLogs] = await Promise.all([
-      prisma.order.count({ where: { keycrmSyncStatus: "pending", paymentStatus: "paid" } }),
-      prisma.order.count({ where: { keycrmSyncStatus: "failed" } }),
-      prisma.order.count({ where: { paymentStatus: "paid", keycrmSyncStatus: { in: ["pending", "failed"] } } }),
+      prisma.order.count({ where: { keycrmSyncStatus: "pending", paymentStatus: "paid", keycrmSyncResolvedAt: null } }),
+      prisma.order.count({ where: { keycrmSyncStatus: "failed", keycrmSyncResolvedAt: null } }),
+      prisma.order.count({ where: { paymentStatus: "paid", keycrmSyncStatus: { in: ["pending", "failed"] }, keycrmSyncResolvedAt: null } }),
       prisma.integrationLog.count({ where: { responseStatus: { gte: 400 }, isResolved: false, createdAt: { gte: dayAgo } } }),
       prisma.integrationLog.findMany({ where: { isResolved: false }, orderBy: { createdAt: "desc" }, take: 50 }),
     ]);
@@ -76,6 +77,7 @@ export default async function AdminIntegrationLogsPage() {
               <th className="text-center px-4 py-3 font-medium text-gray-500">Статус</th>
               <th className="text-right px-4 py-3 font-medium text-gray-500">Час (мс)</th>
               <th className="text-left px-4 py-3 font-medium text-gray-500">Помилка</th>
+              <th className="px-4 py-3"></th>
             </tr>
           </thead>
           <tbody className="divide-y">
@@ -104,7 +106,10 @@ export default async function AdminIntegrationLogsPage() {
                   )}
                 </td>
                 <td className="px-4 py-3 text-right text-xs text-gray-500">{log.durationMs ?? "—"}</td>
-                <td className="px-4 py-3 text-xs text-red-600 max-w-[200px] truncate">{log.errorMessage || "—"}</td>
+                <td className="px-4 py-3 text-xs text-red-600 max-w-[200px] truncate" title={log.errorMessage || undefined}>{log.errorMessage || "—"}</td>
+                <td className="px-4 py-3 text-right">
+                  {(log.errorMessage || (log.responseStatus != null && log.responseStatus >= 400)) && <ResolveLogButton id={log.id} />}
+                </td>
               </tr>
             ))}
           </tbody>

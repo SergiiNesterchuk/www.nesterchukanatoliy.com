@@ -18,20 +18,29 @@ export async function GET(request: NextRequest) {
   const limit = parseInt(request.nextUrl.searchParams.get("limit") || "5", 10);
   const offset = parseInt(request.nextUrl.searchParams.get("offset") || "0", 10);
 
-  const [reviews, total, stats] = await Promise.all([
+  // Сортуємо за датою, яку бачить покупець (displayDate ?? createdAt), нові зверху.
+  // Prisma не вміє ORDER BY COALESCE, тому спершу беремо легкий список id+дат.
+  // Без цього відгуки покупців (displayDate = null) опинялись під адмінськими.
+  const allDates = await prisma.productReview.findMany({
+    where: { productId, status: "approved" },
+    select: { id: true, displayDate: true, createdAt: true },
+  });
+  const pageIds = allDates
+    .sort((a, b) => (b.displayDate ?? b.createdAt).getTime() - (a.displayDate ?? a.createdAt).getTime())
+    .slice(offset, offset + limit)
+    .map((r) => r.id);
+
+  const [rows, total, stats] = await Promise.all([
     prisma.productReview.findMany({
-      where: { productId, status: "approved" },
-      orderBy: [{ displayDate: { sort: "desc", nulls: "last" } }, { createdAt: "desc" }],
+      where: { id: { in: pageIds } },
       select: {
         id: true, customerName: true, rating: true, text: true, displayDate: true, createdAt: true,
         replies: {
           where: { status: "approved" },
-          orderBy: { createdAt: "asc" },
+          orderBy: { createdAt: "desc" },
           select: { id: true, authorName: true, text: true, source: true, createdAt: true },
         },
       },
-      skip: offset,
-      take: limit,
     }),
     prisma.productReview.count({ where: { productId, status: "approved" } }),
     prisma.productReview.aggregate({
@@ -40,6 +49,9 @@ export async function GET(request: NextRequest) {
       _count: true,
     }),
   ]);
+
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const reviews = pageIds.map((id) => byId.get(id)).filter((r) => r !== undefined);
 
   return NextResponse.json({
     success: true,
