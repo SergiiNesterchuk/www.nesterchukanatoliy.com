@@ -13,15 +13,7 @@ export const metadata: Metadata = {
   },
   description: SITE_DESCRIPTION,
   metadataBase: new URL(SITE_URL),
-  icons: {
-    icon: [
-      { url: "/api/favicon", type: "image/png", sizes: "any" },
-    ],
-    apple: [
-      { url: "/api/favicon", type: "image/png", sizes: "180x180" },
-    ],
-    shortcut: "/api/favicon",
-  },
+  // Іконки — статичні файли App Router: app/favicon.ico, app/icon.png, app/apple-icon.png
   openGraph: {
     type: "website",
     locale: "uk_UA",
