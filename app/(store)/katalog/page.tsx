@@ -5,15 +5,14 @@ import { ProductGrid } from "@/components/catalog/ProductGrid";
 import { SortingSelect } from "@/components/catalog/SortingSelect";
 import { JsonLd } from "@/components/seo/JsonLd";
 import { ProductService } from "@/services/ProductService";
-import { buildBreadcrumbJsonLd, buildItemListJsonLd } from "@/shared/seo";
-import { SITE_URL } from "@/shared/constants";
+import { buildBreadcrumbJsonLd, buildItemListJsonLd, pageUrl } from "@/shared/seo";
 import type { SortOption } from "@/shared/constants";
 
 export const metadata: Metadata = {
   title: "Каталог товарів",
   description:
     "Каталог натуральних продуктів: яблучний оцет, бордоська суміш. Замовляйте з доставкою по Україні.",
-  alternates: { canonical: "/katalog/" },
+  alternates: { canonical: "/katalog" },
 };
 
 export const dynamic = "force-dynamic";
@@ -41,15 +40,15 @@ export default async function CatalogPage({
     <div className="max-w-7xl mx-auto px-4 py-6">
       <JsonLd
         data={buildBreadcrumbJsonLd([
-          { name: "Головна", url: SITE_URL },
-          { name: "Каталог", url: `${SITE_URL}/katalog/` },
+          { name: "Головна", url: pageUrl() },
+          { name: "Каталог", url: pageUrl("katalog") },
         ])}
       />
       <JsonLd
         data={buildItemListJsonLd(
           products.map((p) => ({
             name: p.name,
-            url: `${SITE_URL}/${p.slug}/`,
+            url: pageUrl(p.slug),
           }))
         )}
       />

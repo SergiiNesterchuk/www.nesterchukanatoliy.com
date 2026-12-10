@@ -3,7 +3,16 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { prisma } from "@/shared/db";
 import { sanitizeHtml } from "@/shared/sanitize-html";
-import { SITE_NAME, SITE_URL } from "@/shared/constants";
+import { JsonLd } from "@/components/seo/JsonLd";
+import {
+  buildBlogPostingJsonLd,
+  buildBreadcrumbJsonLd,
+  buildVideoObjectsJsonLd,
+  canonicalPath,
+  pageTitle,
+  pageUrl,
+} from "@/shared/seo";
+import { getSiteLogoUrl } from "@/shared/site-logo";
 import { ArrowLeft } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -18,17 +27,24 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   try {
     const post = await prisma.blogPost.findFirst({
       where: { slug, isPublished: true },
-      select: { title: true, seoTitle: true, seoDescription: true, excerpt: true, coverImageUrl: true },
+      select: {
+        title: true, seoTitle: true, seoDescription: true, excerpt: true, coverImageUrl: true,
+        publishedAt: true, createdAt: true, updatedAt: true,
+      },
     });
     if (!post) return { title: "Стаття не знайдена" };
     return {
-      title: post.seoTitle || `${post.title} | ${SITE_NAME}`,
+      // Назву магазину додає template з layout — тут не дублюємо
+      title: pageTitle(post.seoTitle || post.title),
       description: post.seoDescription || post.excerpt || "",
-      alternates: { canonical: `/blog/${slug}/` },
+      alternates: { canonical: canonicalPath(`blog/${slug}`) },
       openGraph: {
+        type: "article",
         title: post.seoTitle || post.title,
         description: post.seoDescription || post.excerpt || "",
-        url: `${SITE_URL}/blog/${slug}/`,
+        url: pageUrl(`blog/${slug}`),
+        publishedTime: (post.publishedAt || post.createdAt).toISOString(),
+        modifiedTime: post.updatedAt.toISOString(),
         ...(post.coverImageUrl ? { images: [{ url: post.coverImageUrl }] } : {}),
       },
     };
@@ -50,9 +66,21 @@ export default async function BlogPostPage({ params }: Props) {
 
   const date = post.publishedAt || post.createdAt;
   const safeContent = sanitizeHtml(post.content);
+  const logoUrl = await getSiteLogoUrl();
+  const videos = buildVideoObjectsJsonLd(post.content, post.seoDescription || post.excerpt || post.title);
 
   return (
     <article className="max-w-3xl mx-auto px-4 py-8">
+      <JsonLd data={buildBlogPostingJsonLd(post, logoUrl)} />
+      <JsonLd
+        data={buildBreadcrumbJsonLd([
+          { name: "Головна", url: pageUrl() },
+          { name: "Блог", url: pageUrl("blog") },
+          { name: post.title, url: pageUrl(`blog/${post.slug}`) },
+        ])}
+      />
+      {videos.map((v) => <JsonLd key={v.embedUrl} data={v} />)}
+
       <Link href="/blog/" className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1 mb-6">
         <ArrowLeft className="h-4 w-4" /> Блог
       </Link>

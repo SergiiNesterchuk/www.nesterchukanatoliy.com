@@ -1,12 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { prisma } from "@/shared/db";
-import { SITE_NAME } from "@/shared/constants";
 
 export const metadata: Metadata = {
-  title: `Блог | ${SITE_NAME}`,
+  title: "Блог",
   description: "Корисні статті про натуральний яблучний оцет, бордоську суміш та догляд за садом.",
-  alternates: { canonical: "/blog/" },
+  alternates: { canonical: "/blog" },
 };
 
 export const dynamic = "force-dynamic";

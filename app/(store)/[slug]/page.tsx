@@ -19,8 +19,12 @@ import {
   buildBreadcrumbJsonLd,
   buildProductJsonLd,
   buildItemListJsonLd,
+  buildVideoObjectsJsonLd,
+  canonicalPath,
+  htmlToPlainText,
+  pageTitle,
+  pageUrl,
 } from "@/shared/seo";
-import { SITE_URL } from "@/shared/constants";
 import type { SortOption } from "@/shared/constants";
 
 export const dynamic = "force-dynamic";
@@ -64,23 +68,25 @@ export async function generateMetadata({
   if (entity.type === "category") {
     const category = await CategoryService.getBySlug(slug);
     return {
-      title: category.metaTitle || category.name,
+      title: pageTitle(category.metaTitle || category.name),
       description: category.metaDesc || category.description || undefined,
-      alternates: { canonical: `/${slug}/` },
+      alternates: { canonical: canonicalPath(slug) },
     };
   }
 
   if (entity.type === "product") {
     const product = await ProductService.getBySlug(slug);
+    const description = product.metaDesc || product.shortDescription || undefined;
     return {
-      title: product.metaTitle || product.name,
-      description: product.metaDesc || product.shortDescription || undefined,
-      alternates: { canonical: `/${slug}/` },
+      title: pageTitle(product.metaTitle || product.name),
+      description,
+      alternates: { canonical: canonicalPath(slug) },
+      // og:type="product" Next не підтримує в openGraph.type — рендериться окремим <meta> у ProductView
       openGraph: {
         title: product.metaTitle || product.name,
-        description: product.metaDesc || product.shortDescription || undefined,
+        description,
+        url: pageUrl(slug),
         images: product.images[0] ? [{ url: product.images[0].url }] : undefined,
-        type: "website",
       },
     };
   }
@@ -89,9 +95,9 @@ export async function generateMetadata({
     const page = await PageRepository.findBySlug(slug);
     if (!page) return {};
     return {
-      title: page.metaTitle || page.title,
+      title: pageTitle(page.metaTitle || page.title),
       description: page.metaDesc || undefined,
-      alternates: { canonical: `/${slug}/` },
+      alternates: { canonical: canonicalPath(slug) },
     };
   }
 
@@ -179,13 +185,13 @@ async function CategoryView({
     <div className="max-w-7xl mx-auto px-4 py-6">
       <JsonLd
         data={buildBreadcrumbJsonLd([
-          { name: "Головна", url: SITE_URL },
-          { name: category.name, url: `${SITE_URL}/${slug}/` },
+          { name: "Головна", url: pageUrl() },
+          { name: category.name, url: pageUrl(slug) },
         ])}
       />
       <JsonLd
         data={buildItemListJsonLd(
-          products.map((p) => ({ name: p.name, url: `${SITE_URL}/${p.slug}/` }))
+          products.map((p) => ({ name: p.name, url: pageUrl(p.slug) }))
         )}
       />
 
@@ -214,6 +220,8 @@ async function CategoryView({
 // --- Product view ---
 async function ProductView({ slug }: { slug: string }) {
   const product = await ProductService.getBySlug(slug);
+  const reviews = await ProductService.getReviewsForJsonLd(product.id);
+  const videos = buildVideoObjectsJsonLd(product.description, htmlToPlainText(product.shortDescription, 300) || product.name);
 
   // Get layout + delivery/payment text from settings
   let layout = "layout_2";
@@ -250,12 +258,15 @@ async function ProductView({ slug }: { slug: string }) {
     <div className="max-w-7xl mx-auto px-4 py-6">
       <JsonLd
         data={buildBreadcrumbJsonLd([
-          { name: "Головна", url: SITE_URL },
-          { name: product.category.name, url: `${SITE_URL}/${product.category.slug}/` },
-          { name: product.name, url: `${SITE_URL}/${product.slug}/` },
+          { name: "Головна", url: pageUrl() },
+          { name: product.category.name, url: pageUrl(product.category.slug) },
+          { name: product.name, url: pageUrl(product.slug) },
         ])}
       />
-      <JsonLd data={buildProductJsonLd(product)} />
+      <JsonLd data={buildProductJsonLd(product, reviews)} />
+      {videos.map((v) => <JsonLd key={v.embedUrl} data={v} />)}
+      {/* React 19 підіймає <meta> у <head> */}
+      <meta property="og:type" content="product" />
 
       <Breadcrumbs
         items={[
@@ -280,8 +291,8 @@ async function PageView({ slug }: { slug: string }) {
     <div className="max-w-4xl mx-auto px-4 py-6">
       <JsonLd
         data={buildBreadcrumbJsonLd([
-          { name: "Головна", url: SITE_URL },
-          { name: page.title, url: `${SITE_URL}/${slug}/` },
+          { name: "Головна", url: pageUrl() },
+          { name: page.title, url: pageUrl(slug) },
         ])}
       />
       <Breadcrumbs items={[{ label: page.title }]} />

@@ -2,6 +2,7 @@ import { ProductRepository } from "@/repositories/ProductRepository";
 import type { ProductListItem, ProductDetail } from "@/entities/product";
 import type { SortOption } from "@/shared/constants";
 import { NotFoundError } from "@/shared/errors";
+import type { ProductReviewsForJsonLd } from "@/shared/seo";
 
 export class ProductService {
   static async getBySlug(slug: string): Promise<ProductDetail> {
@@ -50,6 +51,35 @@ export class ProductService {
       }));
     } catch {
       return items; // fallback: 0 ratings
+    }
+  }
+
+  /**
+   * Опубліковані відгуки для JSON-LD — ті самі, що показує блок відгуків на сторінці
+   * (ProductReviews → /api/reviews): та сама вибірка, сортування та округлення рейтингу,
+   * перша сторінка (5 шт.). null, якщо відгуків немає.
+   */
+  static async getReviewsForJsonLd(productId: string, limit = 5): Promise<ProductReviewsForJsonLd | null> {
+    try {
+      const { prisma } = await import("@/shared/db");
+      const approved = await prisma.productReview.findMany({
+        where: { productId, status: "approved" },
+        select: { customerName: true, rating: true, text: true, displayDate: true, createdAt: true },
+      });
+      if (approved.length === 0) return null;
+
+      const avg = approved.reduce((sum, r) => sum + r.rating, 0) / approved.length;
+      const sorted = approved
+        .map((r) => ({ customerName: r.customerName, rating: r.rating, text: r.text, date: r.displayDate ?? r.createdAt }))
+        .sort((a, b) => b.date.getTime() - a.date.getTime());
+
+      return {
+        averageRating: Math.round(avg * 10) / 10,
+        totalCount: approved.length,
+        reviews: sorted.slice(0, limit),
+      };
+    } catch {
+      return null;
     }
   }
 

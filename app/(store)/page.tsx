@@ -1,17 +1,16 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ProductGrid } from "@/components/catalog/ProductGrid";
-import { JsonLd } from "@/components/seo/JsonLd";
 import { ProductService } from "@/services/ProductService";
 import { CategoryService } from "@/services/CategoryService";
 import { PageRepository } from "@/repositories/PageRepository";
-import { buildWebSiteJsonLd, buildOrganizationJsonLd } from "@/shared/seo";
 import { SITE_NAME, SITE_DESCRIPTION } from "@/shared/constants";
 import { sanitizeHtml } from "@/shared/sanitize-html";
 import { prisma } from "@/shared/db";
 
 export const metadata: Metadata = {
-  title: `${SITE_NAME} — натуральний яблучний оцет та бордоська суміш`,
+  // absolute: назва магазину вже в тексті, template з layout не додаємо
+  title: { absolute: `${SITE_NAME} — натуральний яблучний оцет та бордоська суміш` },
   description: SITE_DESCRIPTION,
   alternates: { canonical: "/" },
 };
@@ -102,9 +101,6 @@ export default async function HomePage() {
 
   return (
     <>
-      <JsonLd data={buildWebSiteJsonLd()} />
-      <JsonLd data={buildOrganizationJsonLd()} />
-
       {/* Content block — top position (when hero is off) */}
       {contentBlock && contentPosition === "top" && (
         <section className="max-w-7xl mx-auto px-4 py-8">
