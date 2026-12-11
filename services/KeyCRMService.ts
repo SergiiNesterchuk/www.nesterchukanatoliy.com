@@ -49,6 +49,31 @@ export class KeyCRMService {
     }
   }
 
+  /**
+   * GET щойно створеного замовлення. KeyCRM інколи віддає 404 протягом ~секунди після POST /order
+   * (запис ще не доступний для читання), тож на 404 перепитуємо кілька разів із паузою,
+   * щоб не записувати хибне попередження "оплату не перевірено".
+   */
+  private async getFreshOrderWithPayments(keycrmOrderId: number, orderId: string) {
+    const delaysMs = [1000, 2000, 3000];
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.client.request<{ payments?: Array<{ id: number; status: string; payment_method_id?: number; payment_method?: string }> }>(
+          "GET",
+          `/order/${keycrmOrderId}?include=payments`,
+          undefined, "order", orderId
+        );
+      } catch (e) {
+        const status = e instanceof IntegrationError ? (e.details as Record<string, unknown> | undefined)?.status : undefined;
+        if (status !== 404 || attempt >= delaysMs.length) throw e;
+        logger.info("createOrder: KeyCRM ще не віддає нове замовлення, повтор", {
+          orderId, keycrmOrderId, attempt: attempt + 1, delayMs: delaysMs[attempt],
+        });
+        await new Promise((resolve) => setTimeout(resolve, delaysMs[attempt]));
+      }
+    }
+  }
+
   async createOrder(orderId: string): Promise<void> {
     const order = await OrderRepository.findById(orderId);
     if (!order) {
@@ -95,11 +120,7 @@ export class KeyCRMService {
       // Замовлення в KeyCRM вже створене, але оплата могла не прикріпитись — показуємо це в адмінці
       let paymentWarning: string | null = null;
       try {
-        const fullOrder = await this.client.request<{ payments?: Array<{ id: number; status: string; payment_method_id?: number; payment_method?: string }> }>(
-          "GET",
-          `/order/${keycrmOrder.id}?include=payments`,
-          undefined, "order", orderId
-        );
+        const fullOrder = await this.getFreshOrderWithPayments(keycrmOrder.id, orderId);
         const payments = fullOrder.payments || [];
 
         logger.info("createOrder: KeyCRM payments after create", {
