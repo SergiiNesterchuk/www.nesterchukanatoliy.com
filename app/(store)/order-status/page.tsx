@@ -35,7 +35,7 @@ const STATUS_LABELS: Record<string, string> = {
 };
 
 const PAYMENT_LABELS: Record<string, string> = {
-  pending: "Очікує оплати", awaiting_prepayment: "Очікує авансу", partial_paid: "Аванс отримано", cod_pending: "Оплата при отриманні", paid: "Оплачено", failed: "Помилка оплати", prepayment_failed: "Аванс не завершено", refunded: "Повернено",
+  pending: "Очікує оплати", awaiting_prepayment: "Очікує авансу", partial_paid: "Аванс отримано", cod_pending: "Оплата при отриманні", paid: "Оплачено", failed: "Помилка оплати", prepayment_failed: "Аванс не завершено", refunded: "Повернено", cancelled: "Платіж скасовано",
 };
 
 interface OrderListItem {

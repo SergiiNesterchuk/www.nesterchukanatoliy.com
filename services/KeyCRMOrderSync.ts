@@ -477,7 +477,7 @@ function syncPaymentStatus(
   const paymentsTotal = data.payments_total !== undefined ? Number(data.payments_total) * 100 : 0;
 
   let paidAmount = 0;
-  let refundedAmount = 0;
+  let canceledAmount = 0;
   let hasActivePayment = false;
 
   if (payments && Array.isArray(payments)) {
@@ -485,9 +485,14 @@ function syncPaymentStatus(
       const status = String(p.status || "");
       const amount = Number(p.amount || 0) * 100;
       if (status === "paid" || status === "approved") { paidAmount += amount; hasActivePayment = true; }
-      else if (status === "canceled" || status === "refunded") { refundedAmount += amount; }
+      else if (status === "canceled" || status === "refunded") { canceledAmount += amount; }
     }
   }
+
+  // Скасована оплата в KeyCRM — це повернення, лише якщо гроші справді були отримані
+  // (на сайті оплату/аванс підтверджено). Скасований неоплачений рахунок — не повернення.
+  const paymentReceived = ["paid", "partial_paid"].includes(order.paymentStatus);
+  const paymentCanceled = (canceledAmount > 0 && !hasActivePayment) || keycrmPaymentStatus === "refunded";
 
   let newPaymentStatus: string | null = null;
   let message = "";
@@ -498,21 +503,25 @@ function syncPaymentStatus(
   } else if (paidAmount > 0) {
     newPaymentStatus = "partial_paid";
     message = `Часткову оплату отримано: ${(paidAmount / 100).toFixed(0)} грн`;
-  } else if (refundedAmount > 0 && !hasActivePayment) {
+  } else if (paymentCanceled && paymentReceived) {
     newPaymentStatus = "refunded";
     message = "Кошти повернено";
+  } else if (paymentCanceled) {
+    // Оплати не було: лише «очікує» → «платіж скасовано»; «не пройшла», «повернено», «скасовано» не чіпаємо
+    if (["pending", "awaiting_prepayment", "cod_pending"].includes(order.paymentStatus)) {
+      newPaymentStatus = "cancelled";
+      message = "Платіж скасовано (оплати не було)";
+    }
   } else if (keycrmPaymentStatus === "paid" || (paymentsTotal > 0 && paymentsTotal >= order.total / 100)) {
     newPaymentStatus = "paid";
     message = "Оплату отримано";
   } else if (keycrmPaymentStatus === "partially_paid" || (paymentsTotal > 0 && paymentsTotal < order.total / 100)) {
     newPaymentStatus = "partial_paid";
     message = "Часткову оплату отримано";
-  } else if (keycrmPaymentStatus === "refunded") {
-    newPaymentStatus = "refunded";
-    message = "Кошти повернено";
   } else if (keycrmPaymentStatus === "not_paid") {
-    // Отриману оплату (підтверджену WayForPay) не знижуємо: KeyCRM міг ще не отримати оплату
-    if (!["pending", "cod_pending", "awaiting_prepayment", "failed", "prepayment_failed", "paid", "partial_paid"].includes(order.paymentStatus)) {
+    // Отриману оплату (підтверджену WayForPay) не знижуємо: KeyCRM міг ще не отримати оплату.
+    // «Повернено»/«скасовано» теж не змінюємо (у т.ч. записані раніше — їх виправляють окремо).
+    if (!["pending", "cod_pending", "awaiting_prepayment", "failed", "prepayment_failed", "paid", "partial_paid", "refunded", "cancelled"].includes(order.paymentStatus)) {
       newPaymentStatus = "pending";
       message = "Оплата очікується";
     }
