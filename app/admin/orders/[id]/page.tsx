@@ -52,6 +52,7 @@ interface OrderDetail {
     signatureValid: boolean;
     createdAt: string;
   }>;
+  isAdmin?: boolean;
   integrationLogs: Array<{
     id: string;
     integration: string;
@@ -172,7 +173,7 @@ export default function AdminOrderDetailPage() {
               Retry sync
             </Button>
           )}
-          {order.crmSyncIssue && (
+          {order.isAdmin && order.crmSyncIssue && (
             <Button size="sm" variant="ghost" className="mt-2 ml-2" loading={resolving} onClick={resolveSync}>
               Позначити вирішеним
             </Button>
@@ -184,7 +185,7 @@ export default function AdminOrderDetailPage() {
       </div>
 
       {/* Mock Payment (staging only) */}
-      {IS_STAGING && (
+      {IS_STAGING && order.isAdmin && (
         <div className="bg-amber-50 border border-amber-200 rounded-xl p-4">
           <h2 className="font-semibold text-amber-800 mb-2">Тестова оплата</h2>
           <div className="flex flex-wrap gap-2">

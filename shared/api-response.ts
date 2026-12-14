@@ -16,6 +16,7 @@ export interface ApiResponse<T> {
     pages?: number;
     limit?: number;
     counts?: Record<string, number>;
+    isAdmin?: boolean;
   };
 }
 

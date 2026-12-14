@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/shared/db";
-import { adminGuard } from "@/shared/admin-auth";
+import { adminGuard, getAdminSession } from "@/shared/admin-auth";
 import { successResponse, errorResponse } from "@/shared/api-response";
 import { describeCrmSyncProblem } from "@/shared/crm-sync-problems";
 
@@ -25,8 +25,9 @@ export const GET = adminGuard(async (
       take: 20,
     });
 
-    return successResponse({ ...order, integrationLogs, crmSyncIssue: describeCrmSyncProblem(order) });
+    const isAdmin = (await getAdminSession())?.role === "admin";
+    return successResponse({ ...order, integrationLogs, crmSyncIssue: describeCrmSyncProblem(order), isAdmin });
   } catch (error) {
     return errorResponse(error);
   }
-});
+}, { roles: ["admin", "manager"] });

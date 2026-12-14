@@ -25,4 +25,4 @@ export const POST = adminGuard(async (
   } catch (error) {
     return errorResponse(error);
   }
-});
+}, { roles: ["admin", "manager"] });

@@ -7,8 +7,9 @@ import {
   Menu, X, ArrowLeft, LogOut,
   LayoutDashboard, Package, FolderOpen, FileText,
   ShoppingCart, AlertCircle, Settings, CornerDownRight,
-  Home, CreditCard, Star,
+  Home, CreditCard, Star, Users,
 } from "lucide-react";
+import { canManagerOpenPage } from "@/shared/admin-session";
 
 const navItems = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
@@ -24,9 +25,11 @@ const navItems = [
   { href: "/admin/branding", label: "Брендинг", icon: Home },
   { href: "/admin/integration-logs", label: "Інтеграції", icon: AlertCircle },
   { href: "/admin/settings", label: "Налаштування", icon: Settings },
+  { href: "/admin/users", label: "Користувачі", icon: Users },
 ];
 
-export function AdminMobileNav() {
+export function AdminMobileNav({ isManager = false }: { isManager?: boolean }) {
+  const visibleNavItems = isManager ? navItems.filter((item) => canManagerOpenPage(item.href)) : navItems;
   const [open, setOpen] = useState(false);
   const pathname = usePathname();
 
@@ -53,7 +56,7 @@ export function AdminMobileNav() {
               </button>
             </div>
             <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-              {navItems.map((item) => {
+              {visibleNavItems.map((item) => {
                 const isActive = pathname === item.href || (item.href !== "/admin" && pathname.startsWith(item.href));
                 return (
                   <Link
