@@ -97,16 +97,27 @@ export class OrderRepository {
     });
   }
 
-  static async findPendingSync(limit = 10) {
+  /**
+   * Кандидати на автоматичний повтор синхронізації KeyCRM: свіжі (до 2 діб) замовлення
+   * з помилкою, завислі в pending/creating або «синхронізовані» з попередженням.
+   * Паузу між спробами відфільтровує KeyCRMService.processPendingSyncs.
+   */
+  static async findPendingSync(maxRetries: number) {
+    const now = Date.now();
     return prisma.order.findMany({
       where: {
-        keycrmSyncStatus: { in: ["pending", "failed"] },
-        keycrmSyncRetries: { lt: 5 },
-        paymentStatus: { in: ["paid", "failed"] },
+        createdAt: { gte: new Date(now - 2 * 24 * 60 * 60 * 1000) },
+        keycrmSyncResolvedAt: null,
+        keycrmSyncRetries: { lt: maxRetries },
+        OR: [
+          { keycrmSyncStatus: "failed" },
+          { keycrmSyncStatus: "pending", updatedAt: { lt: new Date(now - 2 * 60 * 1000) } },
+          { keycrmSyncStatus: "creating", updatedAt: { lt: new Date(now - 2 * 60 * 1000) } },
+          { keycrmSyncStatus: "synced", keycrmSyncError: { not: null } },
+        ],
       },
-      include: { items: true },
-      orderBy: { createdAt: "asc" },
-      take: limit,
+      orderBy: { updatedAt: "asc" },
+      take: 50,
     });
   }
 

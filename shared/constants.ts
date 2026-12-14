@@ -61,6 +61,7 @@ export const PAYMENT_STATUSES = {
 
 export const CRM_SYNC_STATUSES = {
   pending: "Очікує синхронізації",
+  creating: "Створюється в KeyCRM",
   synced: "Синхронізовано",
   failed: "Помилка синхронізації",
   not_required: "Не потребує синхронізації",
