@@ -1,5 +1,11 @@
 import { prisma } from "@/shared/db";
 
+/**
+ * Автоповтор KeyCRM не чіпає замовлення, створені до релізу фонового повтору:
+ * старі проблеми синхронізації розбираються вручну.
+ */
+const CRM_AUTO_RETRY_SINCE = new Date("2026-12-14T15:20:00Z");
+
 export class OrderRepository {
   static async create(data: {
     orderNumber: string;
@@ -98,7 +104,8 @@ export class OrderRepository {
   }
 
   /**
-   * Кандидати на автоматичний повтор синхронізації KeyCRM: свіжі (до 2 діб) замовлення
+   * Кандидати на автоматичний повтор синхронізації KeyCRM: свіжі (до 2 діб, але не раніше
+   * CRM_AUTO_RETRY_SINCE) замовлення
    * з помилкою, завислі в pending/creating або «синхронізовані» з попередженням.
    * Паузу між спробами відфільтровує KeyCRMService.processPendingSyncs.
    */
@@ -106,7 +113,7 @@ export class OrderRepository {
     const now = Date.now();
     return prisma.order.findMany({
       where: {
-        createdAt: { gte: new Date(now - 2 * 24 * 60 * 60 * 1000) },
+        createdAt: { gte: new Date(Math.max(now - 2 * 24 * 60 * 60 * 1000, CRM_AUTO_RETRY_SINCE.getTime())) },
         keycrmSyncResolvedAt: null,
         keycrmSyncRetries: { lt: maxRetries },
         OR: [
