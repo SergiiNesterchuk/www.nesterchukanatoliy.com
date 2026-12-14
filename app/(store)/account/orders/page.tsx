@@ -3,12 +3,13 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/shared/db";
 import { formatPrice } from "@/shared/money";
+import { customerOrderStatus } from "@/shared/order-statuses";
 import { ShoppingBag } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
 const STATUS_LABELS: Record<string, string> = {
-  new: "Нове", approval: "Готується", production: "Виробництво",
+  new: "Нове", awaiting_payment: "Очікує оплати", approval: "Прийнято", production: "Виробництво",
   delivery: "Доставка", completed: "Виконано", cancelled: "Скасовано",
   confirmed: "Підтверджено", processing: "В обробці", paid: "Оплачено",
   shipped: "Відправлено", delivered: "Доставлено",
@@ -74,7 +75,7 @@ export default async function AccountOrdersPage() {
                   <span className="text-sm text-gray-400">{order.createdAt.toLocaleDateString("uk-UA")}</span>
                 </div>
                 <div className="flex items-center gap-2 mb-2">
-                  {badge(order.status, STATUS_LABELS)}
+                  {badge(customerOrderStatus(order), STATUS_LABELS)}
                   {badge(order.paymentStatus, PAYMENT_LABELS)}
                 </div>
                 <div className="flex items-center justify-between text-sm">

@@ -29,6 +29,9 @@ interface OrderDetail {
   paymentProvider: string | null;
   externalPaymentId: string | null;
   keycrmOrderId: string | null;
+  keycrmStatusName: string | null;
+  trackingNumber: string | null;
+  statusHistory: Array<{ id: string; source: string; message: string | null; newStatus: string; createdAt: string }>;
   keycrmSyncStatus: string;
   keycrmSyncError: string | null;
   keycrmSyncRetries: number;
@@ -141,6 +144,7 @@ export default function AdminOrderDetailPage() {
         <div className="bg-white rounded-xl border p-4">
           <div className="text-sm text-gray-500 mb-1">Статус</div>
           {statusBadge(order.status, ORDER_STATUSES, "bg-gray-100 text-gray-800")}
+          {order.keycrmStatusName && <div className="text-xs text-gray-500 mt-1">У KeyCRM: {order.keycrmStatusName}</div>}
         </div>
         <div className="bg-white rounded-xl border p-4">
           <div className="text-sm text-gray-500 mb-1">Оплата</div>
@@ -232,6 +236,7 @@ export default function AdminOrderDetailPage() {
           }</div>
           <div><span className="text-gray-500">Місто:</span> {order.deliveryCity || "—"}</div>
           <div><span className="text-gray-500">Відділення/поштомат:</span> {order.deliveryBranchName || "—"}</div>
+          <div><span className="text-gray-500">ТТН:</span> <span className="font-mono">{order.trackingNumber || "—"}</span></div>
           {order.deliveryBranchRef && <div><span className="text-gray-500">NP Ref:</span> <span className="font-mono text-xs">{order.deliveryBranchRef}</span></div>}
           {order.deliveryAddress && <div><span className="text-gray-500">Адреса:</span> {order.deliveryAddress}</div>}
         </div>
@@ -294,6 +299,21 @@ export default function AdminOrderDetailPage() {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {/* Історія: статуси, оплата, доставка і зміни даних у KeyCRM (було → стало) */}
+      {order.statusHistory.length > 0 && (
+        <div className="bg-white rounded-xl border p-4">
+          <h2 className="font-semibold mb-3">Історія змін</h2>
+          <div className="space-y-2 text-sm">
+            {order.statusHistory.map((h) => (
+              <div key={h.id} className="flex gap-3">
+                <span className="text-xs text-gray-400 whitespace-nowrap pt-0.5">{new Date(h.createdAt).toLocaleString("uk-UA")}</span>
+                <span className={h.source === "keycrm_data" ? "text-amber-700" : "text-gray-700"}>{h.message || h.newStatus}</span>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

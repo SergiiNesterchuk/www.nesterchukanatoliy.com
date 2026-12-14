@@ -27,7 +27,9 @@ interface OrderStatus {
 }
 
 const STATUS_LABELS: Record<string, string> = {
-  new: "Нове замовлення", confirmed: "Підтверджено", processing: "В обробці",
+  new: "Нове замовлення", awaiting_payment: "Очікує оплати", approval: "Прийнято",
+  production: "Виробництво", delivery: "Доставка",
+  confirmed: "Підтверджено", processing: "В обробці",
   paid: "Оплачено", partial_paid: "Аванс отримано", shipped: "Відправлено", delivered: "Доставлено",
   completed: "Виконано", cancelled: "Скасовано",
 };
@@ -207,7 +209,7 @@ export default function OrderStatusPage() {
                 <div>
                   <div className="text-xs text-gray-500">Доставка</div>
                   <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${statusColor(order.deliveryStatus || "pending")}`}>
-                    {order.deliveryStatus === "shipped" ? "Відправлено" : order.deliveryStatus === "delivered" ? "Доставлено" : "Очікує"}
+                    {order.deliveryStatus === "awaiting_payment" ? "Після оплати" : order.deliveryStatus === "shipped" ? "Відправлено" : order.deliveryStatus === "delivered" ? "Доставлено" : "Очікує"}
                   </span>
                 </div>
               </div>
@@ -257,8 +259,7 @@ export default function OrderStatusPage() {
                   <div key={i} className="flex items-start gap-3">
                     <Clock className="h-4 w-4 text-gray-400 mt-0.5 flex-shrink-0" />
                     <div>
-                      <div className="text-sm font-medium">{STATUS_LABELS[h.status] || h.status}</div>
-                      {h.message && <div className="text-xs text-gray-500">{h.message}</div>}
+                      <div className="text-sm font-medium">{h.message || STATUS_LABELS[h.status] || h.status}</div>
                       <div className="text-xs text-gray-400">{new Date(h.createdAt).toLocaleString("uk-UA")}</div>
                     </div>
                   </div>

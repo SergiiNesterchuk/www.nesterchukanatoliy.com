@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/shared/db";
 import { normalizePhoneUA } from "@/shared/phone";
+import { customerDeliveryStatus, customerOrderStatus, customerTrackingNumber, customerVisibleHistory, formatHistoryMessage } from "@/shared/order-statuses";
 
 function sanitizeOrder(order: {
   orderNumber: string; publicOrderNumber: string | null; status: string;
@@ -10,14 +11,15 @@ function sanitizeOrder(order: {
   prepaymentAmount: number | null; currency: string;
   createdAt: Date; shippedAt: Date | null; deliveredAt: Date | null;
   items: Array<{ name: string; sku: string; price: number; quantity: number; lineTotal: number }>;
-  statusHistory: Array<{ source: string; newStatus: string; message: string | null; createdAt: Date }>;
+  statusHistory: Array<{ source: string; oldStatus: string | null; newStatus: string; message: string | null; createdAt: Date }>;
 }) {
+  // Клієнт бачить статуси за правилом «без оплати — Очікує оплати» (shared/order-statuses)
   return {
     orderNumber: order.publicOrderNumber || order.orderNumber,
-    status: order.status,
+    status: customerOrderStatus(order),
     paymentStatus: order.paymentStatus,
-    deliveryStatus: order.deliveryStatus,
-    trackingNumber: order.trackingNumber,
+    deliveryStatus: customerDeliveryStatus(order),
+    trackingNumber: customerTrackingNumber(order),
     customerName: order.customerName,
     deliveryCity: order.deliveryCity,
     deliveryBranchName: order.deliveryBranchName,
@@ -32,8 +34,9 @@ function sanitizeOrder(order: {
     items: order.items.map((i) => ({
       name: i.name, sku: i.sku, price: i.price, quantity: i.quantity, lineTotal: i.lineTotal,
     })),
-    statusHistory: order.statusHistory.map((h) => ({
-      status: h.newStatus, source: h.source, message: h.message, createdAt: h.createdAt,
+    // Текст історії будується за поточними назвами (а не збереженими), без внутрішніх записів
+    statusHistory: customerVisibleHistory(order.statusHistory, order).map((h) => ({
+      status: h.newStatus, source: h.source, message: formatHistoryMessage(h), createdAt: h.createdAt,
     })),
   };
 }
@@ -136,7 +139,7 @@ export async function POST(request: NextRequest) {
             data: null,
             list: partialOrders.map((o) => ({
               orderNumber: o.publicOrderNumber || o.orderNumber,
-              status: o.status,
+              status: customerOrderStatus(o),
               paymentStatus: o.paymentStatus,
               total: o.total,
               createdAt: o.createdAt,
@@ -197,7 +200,7 @@ export async function POST(request: NextRequest) {
       data: orders.length === 1 ? sanitizeOrder(orders[0]) : null,
       list: orders.map((o) => ({
         orderNumber: o.publicOrderNumber || o.orderNumber,
-        status: o.status,
+        status: customerOrderStatus(o),
         paymentStatus: o.paymentStatus,
         total: o.total,
         createdAt: o.createdAt,

@@ -33,7 +33,8 @@ export type SortOption = (typeof SORT_OPTIONS)[number]["value"];
 
 export const ORDER_STATUSES = {
   new: "Нове",
-  approval: "Готується до відправки",
+  awaiting_payment: "Очікує оплати",
+  approval: "Прийнято",
   production: "Виробництво",
   delivery: "Доставка",
   completed: "Виконано",

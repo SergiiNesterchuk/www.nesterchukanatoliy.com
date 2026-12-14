@@ -31,7 +31,7 @@ interface OrderDetail {
 
 // -- Order statuses (6 global + legacy) --
 const ORDER_LABELS: Record<string, string> = {
-  new: "Нове замовлення", approval: "Готується до відправки", production: "Виробництво",
+  new: "Нове замовлення", awaiting_payment: "Очікує оплати", approval: "Прийнято", production: "Виробництво",
   delivery: "Доставка", completed: "Виконано", cancelled: "Скасовано",
   confirmed: "Підтверджено", processing: "В обробці", paid: "Оплачено",
   shipped: "Відправлено", delivered: "Доставлено",
@@ -48,6 +48,7 @@ const PAYMENT_LABELS: Record<string, string> = {
 
 // -- Delivery statuses --
 const DELIVERY_LABELS: Record<string, string> = {
+  awaiting_payment: "Після оплати",
   pending: "Очікує відправки", preparing: "Готується до відправки",
   shipped: "Відправлено", in_transit: "В дорозі",
   arrived: "Прибуло у відділення", delivered: "Доставлено",

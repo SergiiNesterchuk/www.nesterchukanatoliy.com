@@ -41,6 +41,7 @@ export const PAYMENT_STATUS_LABELS: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 export const DELIVERY_STATUS_LABELS: Record<string, string> = {
+  awaiting_payment: "Після оплати",
   pending: "Очікує відправки",
   preparing: "Готується до відправки",
   shipped: "Відправлено",
@@ -50,6 +51,54 @@ export const DELIVERY_STATUS_LABELS: Record<string, string> = {
   returned: "Повернення",
   delivery_issue: "Проблема з доставкою",
 };
+
+// ---------------------------------------------------------------------------
+// Що бачить клієнт. Правило магазину: без оплати не відправляємо — поки оплату
+// або аванс не отримано, клієнт бачить «Очікує оплати», ніколи не статус відправки.
+// ---------------------------------------------------------------------------
+
+export const PAYMENT_RECEIVED_STATUSES = ["paid", "partial_paid"];
+
+export function isPaymentReceived(paymentStatus: string): boolean {
+  return PAYMENT_RECEIVED_STATUSES.includes(paymentStatus);
+}
+
+/** Статус замовлення для клієнта (сторінка статусу, кабінет). */
+export function customerOrderStatus(order: { status: string; paymentStatus: string }): string {
+  if (order.status === "cancelled" || order.status === "completed") return order.status;
+  if (!isPaymentReceived(order.paymentStatus)) return "awaiting_payment";
+  // Оплату отримано, а KeyCRM ще не змінив статус — для клієнта замовлення прийняте
+  if (order.status === "awaiting_payment") return "approval";
+  return order.status;
+}
+
+/** ТТН для клієнта: до оплати не показуємо (без оплати не відправляємо). */
+export function customerTrackingNumber(order: { status: string; paymentStatus: string; trackingNumber: string | null }): string | null {
+  if (order.status !== "completed" && !isPaymentReceived(order.paymentStatus)) return null;
+  return order.trackingNumber;
+}
+
+/** Статус доставки для клієнта: до оплати — «Після оплати». */
+export function customerDeliveryStatus(order: { status: string; paymentStatus: string; deliveryStatus: string | null }): string {
+  if (order.status !== "completed" && !isPaymentReceived(order.paymentStatus)) return "awaiting_payment";
+  return order.deliveryStatus || "pending";
+}
+
+/** Джерело історії зі змінами даних замовлення в KeyCRM — лише для адмінки. */
+export const KEYCRM_DATA_HISTORY_SOURCE = "keycrm_data";
+
+/** Історія для клієнта: без внутрішніх змін даних і без подій доставки до оплати. */
+export function customerVisibleHistory<T extends { source: string; newStatus: string }>(
+  entries: T[],
+  order: { paymentStatus: string }
+): T[] {
+  const paid = isPaymentReceived(order.paymentStatus);
+  return entries.filter((h) => {
+    if (h.source === KEYCRM_DATA_HISTORY_SOURCE) return false;
+    if (!paid && h.source === "delivery") return false;
+    return true;
+  });
+}
 
 // ---------------------------------------------------------------------------
 // History event labels — for rendering OrderStatusHistory
@@ -76,7 +125,8 @@ export function formatHistoryMessage(entry: {
     return message || newStatus;
   }
 
-  // Delivery events
+  // Delivery events (зміна лише ТТН — статус доставки той самий — показуємо текст запису)
+  if (source === "delivery" && entry.oldStatus === newStatus && message) return message;
   if (source === "delivery") {
     return DELIVERY_HISTORY_LABELS[newStatus] || message || DELIVERY_STATUS_LABELS[newStatus] || newStatus;
   }

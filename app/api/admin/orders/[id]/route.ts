@@ -15,6 +15,7 @@ export const GET = adminGuard(async (
       include: {
         items: true,
         payments: { orderBy: { createdAt: "desc" } },
+        statusHistory: { orderBy: { createdAt: "desc" }, take: 50 },
       },
     });
     if (!order) return errorResponse(new Error("Order not found"));

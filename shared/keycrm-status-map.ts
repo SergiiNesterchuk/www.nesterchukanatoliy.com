@@ -1,6 +1,6 @@
 /**
  * KeyCRM status → site public status mapping.
- * 6 global statuses: new, approval, production, delivery, completed, cancelled
+ * 7 global statuses: new, awaiting_payment, approval, production, delivery, completed, cancelled
  *
  * Dynamic mapping: fetches statuses from KeyCRM API GET /order/statuses,
  * maps status names to public statuses via keyword matching, caches for 1 hour.
@@ -11,7 +11,7 @@ import { createLogger } from "./logger";
 
 const logger = createLogger("KeyCRM:StatusMap");
 
-export type PublicOrderStatus = "new" | "approval" | "production" | "delivery" | "completed" | "cancelled";
+export type PublicOrderStatus = "new" | "awaiting_payment" | "approval" | "production" | "delivery" | "completed" | "cancelled";
 
 // ---------------------------------------------------------------------------
 // 1. Manual override map (highest priority, for edge cases)
@@ -25,7 +25,7 @@ export const KEYCRM_STATUS_ID_OVERRIDES: Record<number, PublicOrderStatus> = {
   // Verified from production webhook logs:
   19: "cancelled",  // "Скасовано" — confirmed by manual cancel test, group_id=6
   20: "approval",   // "Прийнято" — confirmed from early webhook logs, group_id=2
-  21: "approval",   // group_id=2 — проміжний статус до "Прийнято", часто приходить при cold cache
+  21: "awaiting_payment", // "Очікування оплати" — group_id=2 (K-5590 / KeyCRM 4733, 14.12.2026)
 };
 
 // ---------------------------------------------------------------------------
@@ -71,11 +71,15 @@ const KEYCRM_STATUS_NAME_RULES: Array<{ keywords: string[]; status: PublicOrderS
     status: "production",
   },
   {
+    // Раніше за "approval": інакше "Очікування оплати" ловилось словом "очікування"
+    keywords: ["очікування оплати", "очікує оплати", "очікування передоплати", "очікування авансу", "awaiting_payment", "waiting_for_payment"],
+    status: "awaiting_payment",
+  },
+  {
     keywords: [
       "погодження", "прийнято", "прийнятий",
       "очікування", "узгодження",
       "підтверджен", "підтверджено",
-      "очікування оплати", "очікує оплати",
       "оплачена попередня", "waiting_for_email",
       "approval", "confirm", "accepted", "pending",
     ],
@@ -254,7 +258,8 @@ export function mapKeycrmToPublicStatus(
 
 export const PUBLIC_STATUS_LABELS: Record<PublicOrderStatus, string> = {
   new: "Нове",
-  approval: "Готується до відправки",
+  awaiting_payment: "Очікує оплати",
+  approval: "Прийнято",
   production: "Виробництво",
   delivery: "Доставка",
   completed: "Виконано",
@@ -263,6 +268,13 @@ export const PUBLIC_STATUS_LABELS: Record<PublicOrderStatus, string> = {
 
 export function getPublicStatusLabel(status: string): string {
   return PUBLIC_STATUS_LABELS[status as PublicOrderStatus] || status;
+}
+
+/** Назва статусу з KeyCRM за id (з кешу /order/status), якщо API замовлення не віддало назву */
+export async function getKeycrmStatusName(statusId?: number): Promise<string> {
+  if (!statusId) return "";
+  await ensureCache();
+  return dynamicCache[statusId]?.name || "";
 }
 
 /** Get the full dynamic cache for admin/debug endpoint */

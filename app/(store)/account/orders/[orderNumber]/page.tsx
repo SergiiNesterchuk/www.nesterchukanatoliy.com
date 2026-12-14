@@ -6,13 +6,13 @@ import { formatPrice } from "@/shared/money";
 import { Package, CreditCard, Truck, Clock, ArrowLeft } from "lucide-react";
 import { RepeatOrderButton } from "./RepeatOrderButton";
 import { CopyButton } from "@/components/ui/CopyButton";
-import { formatHistoryMessage } from "@/shared/order-statuses";
+import { customerDeliveryStatus, customerOrderStatus, customerTrackingNumber, customerVisibleHistory, formatHistoryMessage } from "@/shared/order-statuses";
 
 export const dynamic = "force-dynamic";
 
 // -- Order statuses (6 global + legacy) --
 const ORDER_LABELS: Record<string, string> = {
-  new: "Нове замовлення", approval: "Готується до відправки", production: "Виробництво",
+  new: "Нове замовлення", awaiting_payment: "Очікує оплати", approval: "Прийнято", production: "Виробництво",
   delivery: "Доставка", completed: "Виконано", cancelled: "Скасовано",
   confirmed: "Підтверджено", processing: "В обробці", paid: "Оплачено",
   shipped: "Відправлено", delivered: "Доставлено",
@@ -29,6 +29,7 @@ const PAYMENT_LABELS: Record<string, string> = {
 
 // -- Delivery statuses --
 const DELIVERY_LABELS: Record<string, string> = {
+  awaiting_payment: "Після оплати",
   pending: "Очікує відправки", preparing: "Готується до відправки",
   shipped: "Відправлено", in_transit: "В дорозі",
   arrived: "Прибуло у відділення", delivered: "Доставлено",
@@ -73,7 +74,11 @@ export default async function AccountOrderDetailPage({
   const num = order.publicOrderNumber || order.orderNumber;
   const prepayUAH = order.prepaymentAmount ? order.prepaymentAmount / 100 : 0;
   const remainingUAH = order.prepaymentAmount ? (order.total - order.prepaymentAmount) / 100 : 0;
-  const deliveryStatus = order.deliveryStatus || "pending";
+  // Правило «без оплати — Очікує оплати»: клієнт не бачить статусів відправки до оплати
+  const orderStatus = customerOrderStatus(order);
+  const deliveryStatus = customerDeliveryStatus(order);
+  const history = customerVisibleHistory(order.statusHistory, order);
+  const trackingNumber = customerTrackingNumber(order);
 
   return (
     <div className="max-w-2xl mx-auto px-4 py-8">
@@ -95,8 +100,8 @@ export default async function AccountOrderDetailPage({
             <Package className="h-5 w-5 text-gray-400 flex-shrink-0" />
             <div>
               <div className="text-xs text-gray-500">Статус замовлення</div>
-              <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${statusColor(order.status)}`}>
-                {ORDER_LABELS[order.status] || order.status}
+              <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${statusColor(orderStatus)}`}>
+                {ORDER_LABELS[orderStatus] || orderStatus}
               </span>
             </div>
           </div>
@@ -125,17 +130,17 @@ export default async function AccountOrderDetailPage({
         </div>
 
         {/* Tracking number + Copy + Nova Poshta link */}
-        {order.trackingNumber && (
+        {trackingNumber && (
           <div className="mt-4 bg-blue-50 rounded-lg p-3 text-sm text-blue-700 flex items-center justify-between gap-2">
             <div className="flex items-center gap-1.5">
               <strong>ТТН:</strong>
-              <span className="font-mono">{order.trackingNumber}</span>
-              <CopyButton text={order.trackingNumber} />
+              <span className="font-mono">{trackingNumber}</span>
+              <CopyButton text={trackingNumber} />
             </div>
             <div className="flex items-center gap-2 flex-shrink-0">
-              {/^\d{14}$/.test(order.trackingNumber) && (
+              {/^\d{14}$/.test(trackingNumber) && (
                 <a
-                  href={`https://novaposhta.ua/tracking/?cargo_number=${order.trackingNumber}`}
+                  href={`https://novaposhta.ua/tracking/?cargo_number=${trackingNumber}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 px-3 py-1 bg-blue-600 text-white rounded-lg text-xs font-medium hover:bg-blue-700 transition-colors"
@@ -182,11 +187,11 @@ export default async function AccountOrderDetailPage({
       </div>
 
       {/* History timeline */}
-      {order.statusHistory.length > 0 && (
+      {history.length > 0 && (
         <div className="bg-white rounded-xl border p-6 mb-6">
           <h2 className="font-semibold mb-3">Історія замовлення</h2>
           <div className="space-y-3">
-            {order.statusHistory.map((h) => (
+            {history.map((h) => (
               <div key={h.id} className="flex items-start gap-3">
                 <Clock className="h-4 w-4 text-gray-400 mt-0.5 flex-shrink-0" />
                 <div>

@@ -150,6 +150,7 @@ model Order {
   keycrmSyncError    String?
   keycrmSyncRetries  Int          @default(0)
   keycrmSyncResolvedAt DateTime?  // адмін позначив проблему синхронізації вирішеною; скидається при наступній зміні sync-статусу
+  keycrmPulledAt     DateTime?    // остання періодична звірка з KeyCRM (services/KeyCRMOrderSync)
   idempotencyKey     String       @unique
   utmSource          String?
   utmMedium          String?

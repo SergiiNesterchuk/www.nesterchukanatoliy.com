@@ -9,6 +9,7 @@ import { formatPrice } from "@/shared/money";
 import { ORDER_STATUSES, PAYMENT_STATUSES, CRM_SYNC_STATUSES } from "@/shared/constants";
 
 interface OrderRow {
+  keycrmStatusName?: string | null;
   id: string;
   orderNumber: string;
   status: string;
@@ -162,7 +163,10 @@ export default function AdminOrdersPage() {
                     <div className="text-gray-500 text-xs">{order.customerPhone}</div>
                   </td>
                   <td className="px-4 py-3 text-right font-medium">{formatPrice(order.total)}</td>
-                  <td className="px-4 py-3 text-center">{badge(order.status, ORDER_STATUSES, "bg-gray-100 text-gray-800")}</td>
+                  <td className="px-4 py-3 text-center">
+                    {badge(order.status, ORDER_STATUSES, "bg-gray-100 text-gray-800")}
+                    {order.keycrmStatusName && <div className="text-xs text-gray-400 mt-0.5">KeyCRM: {order.keycrmStatusName}</div>}
+                  </td>
                   <td className="px-4 py-3 text-center">
                     {badge(order.paymentStatus, PAYMENT_STATUSES,
                       order.paymentStatus === "paid" ? "bg-green-100 text-green-800" :
