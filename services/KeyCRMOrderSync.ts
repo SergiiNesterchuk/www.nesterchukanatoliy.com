@@ -277,7 +277,8 @@ function extractOrderFields(data: Record<string, unknown>): ExtractedFields {
     data.delivery_status, data.shipping_status,
   ];
   if (shipping) {
-    dsPaths.push((shipping as Record<string, unknown>).status);
+    // У відповіді KeyCRM статус доставки — shipping.shipping_status
+    dsPaths.push((shipping as Record<string, unknown>).shipping_status, (shipping as Record<string, unknown>).status);
   }
   for (const val of dsPaths) {
     if (val && typeof val === "string" && val.trim()) { deliveryStatusRaw = val.trim(); break; }
