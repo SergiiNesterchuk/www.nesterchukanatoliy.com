@@ -5,7 +5,7 @@
  */
 import { prisma } from "@/shared/db";
 import { createLogger } from "@/shared/logger";
-import { getKeycrmStatusName, mapKeycrmToPublicStatusAsync, PUBLIC_STATUS_LABELS } from "@/shared/keycrm-status-map";
+import { getKeycrmStatusName, humanKeycrmStatusName, mapKeycrmToPublicStatusAsync, PUBLIC_STATUS_LABELS } from "@/shared/keycrm-status-map";
 import { KEYCRM_DATA_HISTORY_SOURCE } from "@/shared/order-statuses";
 import { isValidPhoneUA, normalizePhoneUA } from "@/shared/phone";
 import { IntegrationLogRepository } from "@/repositories/IntegrationLogRepository";
@@ -306,13 +306,13 @@ async function syncOrderStatus(
 ) {
   const { statusId, statusGroupId } = extracted;
   // API замовлення віддає лише status_id — назву беремо з довідника статусів KeyCRM
-  const statusName = extracted.statusName || await getKeycrmStatusName(statusId);
+  const statusName = humanKeycrmStatusName(extracted.statusName) || await getKeycrmStatusName(statusId);
   if (!statusName && !statusId && !statusGroupId) {
     logger.warn("syncOrderStatus: no status data at all", { orderId: order.id, orderNumber: order.orderNumber });
     return;
   }
 
-  const newPublicStatus = await mapKeycrmToPublicStatusAsync(statusId, statusName);
+  const newPublicStatus = await mapKeycrmToPublicStatusAsync(statusId, statusName, statusGroupId);
   const oldPublicStatus = order.status;
 
   logger.info("syncOrderStatus: mapping", {
@@ -624,12 +624,12 @@ function syncCustomerData(
   }
 
   const keycrmCity = str(shipping.shipping_address_city) || str(addressPayload.city_desc);
-  if (keycrmCity && keycrmCity !== (order.deliveryCity || "").trim()) {
+  if (keycrmCity && !sameCity(keycrmCity, order.deliveryCity || "")) {
     changes.push({ field: "deliveryCity", label: "місто", from: order.deliveryCity || "—", to: keycrmCity });
   }
 
   const keycrmBranch = str(shipping.shipping_receive_point) || str(addressPayload.warehouse_desc);
-  if (keycrmBranch && keycrmBranch !== (order.deliveryBranchName || "").trim()) {
+  if (keycrmBranch && !sameBranch(keycrmBranch, order.deliveryBranchName || "")) {
     changes.push({ field: "deliveryBranchName", label: "відділення", from: order.deliveryBranchName || "—", to: keycrmBranch });
   }
 
@@ -643,4 +643,37 @@ function syncCustomerData(
     });
     logger.info("customer data changed in KeyCRM", { orderId: order.id, orderNumber: order.orderNumber, field: change.field });
   }
+}
+
+// ---------------------------------------------------------------------------
+// Порівняння без урахування формату: «Харків» = «м. Харків» = «Харків (Харківська обл.)»
+// ---------------------------------------------------------------------------
+
+function normalizePlace(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, " ")                           // (Харківська обл.)
+    .replace(/[.,:;"'«»’`ʼ]/g, " ")
+    .replace(/(^|\s)(м|місто|смт|с|село|селище|г|город)(?=\s|$)/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Місто: лише назва до першої коми, без «м.», області в дужках і розділових знаків. */
+export function sameCity(a: string, b: string): boolean {
+  const city = (v: string) => normalizePlace(v.split(",")[0]);
+  return city(a) === city(b);
+}
+
+/** Відділення/поштомат: однаковий тип і номер (№12) — те саме, навіть якщо адреса записана інакше. */
+export function sameBranch(a: string, b: string): boolean {
+  const parse = (v: string) => {
+    const lower = v.toLowerCase();
+    const number = lower.match(/(?:№|#|no\.?)\s*(\d+)/)?.[1];
+    return { number, parcelLocker: lower.includes("поштомат"), normalized: normalizePlace(v) };
+  };
+  const x = parse(a);
+  const y = parse(b);
+  if (x.number && y.number) return x.number === y.number && x.parcelLocker === y.parcelLocker;
+  return x.normalized === y.normalized;
 }

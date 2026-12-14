@@ -28,6 +28,61 @@ export const KEYCRM_STATUS_ID_OVERRIDES: Record<number, PublicOrderStatus> = {
   21: "awaiting_payment", // "Очікування оплати" — group_id=2 (K-5590 / KeyCRM 4733, 14.12.2026)
 };
 
+/**
+ * Групи статусів KeyCRM (group_id у довіднику /order/status і status_group_id у замовленні).
+ * Надійніше за пошук слів у назві: напр. системний "delivered" — група 4 (доставка), а не "виконано".
+ */
+export const KEYCRM_STATUS_GROUPS: Record<number, PublicOrderStatus> = {
+  1: "new",
+  2: "approval",
+  3: "production",
+  4: "delivery",
+  5: "completed",
+  6: "cancelled",
+};
+
+/**
+ * Українські назви системних статусів KeyCRM: API віддає для них технічний alias замість назви.
+ * Власні статуси магазину (напр. «Очікування оплати») приходять з людською назвою.
+ */
+const KEYCRM_SYSTEM_STATUS_NAMES: Record<string, string> = {
+  new: "Новий",
+  presence_confirmed: "Наявність підтверджено",
+  waiting_for_email_response: "Очікування відповіді",
+  transferred_to_production: "Передано у виробництво",
+  manufacturing: "Виготовляється",
+  manufactured: "Виготовлено",
+  delivered_to_delivery: "Передано в доставку",
+  departing: "Відправляється",
+  in_transit: "У дорозі",
+  delivered: "Доставлено",
+  completed: "Виконано",
+  incorrect_data: "Некоректні дані",
+  underbid: "Не влаштувала ціна",
+  not_available: "Немає в наявності",
+  canceled: "Скасовано",
+  cancelled: "Скасовано",
+};
+
+/** Людська назва статусу: системний alias → українська назва, інакше як у KeyCRM. */
+export function humanKeycrmStatusName(name: string): string {
+  return KEYCRM_SYSTEM_STATUS_NAMES[name] || name;
+}
+
+const AWAITING_PAYMENT_KEYWORDS = ["очікування оплати", "очікує оплати", "очікування передоплати", "очікування авансу", "awaiting_payment", "waiting_for_payment"];
+
+/**
+ * Статус сайту для статусу KeyCRM: ручний override → «очікування оплати» за назвою →
+ * група KeyCRM → слова в назві (запасний варіант, коли групи немає).
+ */
+function resolvePublicStatus(id: number | undefined, name: string, groupId: number | undefined): PublicOrderStatus | undefined {
+  if (id && KEYCRM_STATUS_ID_OVERRIDES[id]) return KEYCRM_STATUS_ID_OVERRIDES[id];
+  const lower = name.toLowerCase();
+  if (AWAITING_PAYMENT_KEYWORDS.some((kw) => lower.includes(kw))) return "awaiting_payment";
+  if (groupId && KEYCRM_STATUS_GROUPS[groupId]) return KEYCRM_STATUS_GROUPS[groupId];
+  return matchNameToPublicStatus(name);
+}
+
 // ---------------------------------------------------------------------------
 // 2. Name-based keyword rules (used for both dynamic and direct matching)
 // ---------------------------------------------------------------------------
@@ -72,7 +127,7 @@ const KEYCRM_STATUS_NAME_RULES: Array<{ keywords: string[]; status: PublicOrderS
   },
   {
     // Раніше за "approval": інакше "Очікування оплати" ловилось словом "очікування"
-    keywords: ["очікування оплати", "очікує оплати", "очікування передоплати", "очікування авансу", "awaiting_payment", "waiting_for_payment"],
+    keywords: AWAITING_PAYMENT_KEYWORDS,
     status: "awaiting_payment",
   },
   {
@@ -110,6 +165,7 @@ function matchNameToPublicStatus(name: string): PublicOrderStatus | undefined {
 interface KeycrmStatusEntry {
   id: number;
   name: string;
+  groupId: number | undefined;
   mapped: PublicOrderStatus | undefined;
 }
 
@@ -127,28 +183,21 @@ export async function refreshStatusCache(): Promise<void> {
   fetchInProgress = true;
 
   try {
-    // Try known KeyCRM endpoints for statuses list
-    const endpoints = ["/order/statuses", "/order/status", "/statuses"];
-    let rawStatuses: Array<Record<string, unknown>> | null = null;
-
-    for (const ep of endpoints) {
-      try {
-        const res = await fetch(`${baseUrl}${ep}`, {
-          headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
-        });
-        if (res.ok) {
-          const json = await res.json();
-          // Response could be { data: [...] } or just [...]
-          rawStatuses = Array.isArray(json) ? json : Array.isArray(json.data) ? json.data : null;
-          if (rawStatuses) {
-            logger.info("Status cache: fetched from API", { endpoint: ep, count: rawStatuses.length });
-            break;
-          }
-        }
-      } catch { /* try next */ }
+    // Довідник віддається сторінками (за замовчуванням по 15) — читаємо всі
+    const rawStatuses: Array<Record<string, unknown>> = [];
+    for (let page = 1; page <= 10; page++) {
+      const res = await fetch(`${baseUrl}/order/status?limit=50&page=${page}`, {
+        headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
+      });
+      if (!res.ok) break;
+      const json = await res.json();
+      const items: Array<Record<string, unknown>> = Array.isArray(json) ? json : Array.isArray(json.data) ? json.data : [];
+      rawStatuses.push(...items);
+      if (Array.isArray(json) || !json.next_page_url || items.length === 0) break;
     }
+    logger.info("Status cache: fetched from API", { endpoint: "/order/status", count: rawStatuses.length });
 
-    if (!rawStatuses || rawStatuses.length === 0) {
+    if (rawStatuses.length === 0) {
       logger.warn("Status cache: could not fetch statuses from KeyCRM API");
       return;
     }
@@ -157,11 +206,12 @@ export async function refreshStatusCache(): Promise<void> {
     const newCache: Record<number, KeycrmStatusEntry> = {};
     for (const raw of rawStatuses) {
       const id = Number(raw.id);
-      const name = String(raw.name || raw.title || "");
+      const name = humanKeycrmStatusName(String(raw.name || raw.title || ""));
       if (!id || !name) continue;
+      const groupId = Number(raw.group_id) || undefined;
 
-      const mapped = KEYCRM_STATUS_ID_OVERRIDES[id] || matchNameToPublicStatus(name);
-      newCache[id] = { id, name, mapped };
+      const mapped = resolvePublicStatus(id, name, groupId);
+      newCache[id] = { id, name, groupId, mapped };
 
       if (!mapped) {
         logger.warn("Status cache: unmapped status", { id, name });
@@ -206,6 +256,7 @@ async function ensureCache(): Promise<void> {
 export async function mapKeycrmToPublicStatusAsync(
   statusId?: number,
   statusName?: string,
+  statusGroupId?: number,
 ): Promise<PublicOrderStatus | undefined> {
   // 1. Manual override
   if (statusId && KEYCRM_STATUS_ID_OVERRIDES[statusId]) {
@@ -221,9 +272,9 @@ export async function mapKeycrmToPublicStatusAsync(
     logger.warn("mapStatus: status in cache but unmapped", { statusId, name: entry.name });
   }
 
-  // 3. Direct name match (for cases where API fetch failed)
-  const nameMatch = matchNameToPublicStatus(statusName || "");
-  if (nameMatch) return nameMatch;
+  // 3. Без довідника: назва / група з самого замовлення
+  const resolved = resolvePublicStatus(undefined, statusName || "", statusGroupId);
+  if (resolved) return resolved;
 
   // 4. Unknown
   return undefined;
@@ -236,7 +287,7 @@ export async function mapKeycrmToPublicStatusAsync(
 export function mapKeycrmToPublicStatus(
   statusId?: number,
   statusName?: string,
-  _statusGroupId?: number,
+  statusGroupId?: number,
 ): PublicOrderStatus | undefined {
   // 1. Manual override
   if (statusId && KEYCRM_STATUS_ID_OVERRIDES[statusId]) {
@@ -248,8 +299,8 @@ export function mapKeycrmToPublicStatus(
     return dynamicCache[statusId].mapped;
   }
 
-  // 3. Direct name match
-  return matchNameToPublicStatus(statusName || "");
+  // 3. Назва / група з самого замовлення
+  return resolvePublicStatus(undefined, statusName || "", statusGroupId);
 }
 
 // ---------------------------------------------------------------------------
