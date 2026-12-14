@@ -380,6 +380,13 @@ function mapDeliveryStatus(raw: string): string | null {
   return null;
 }
 
+const DELIVERY_ORDER = ["pending", "preparing", "shipped", "in_transit", "arrived", "delivered"];
+
+function deliveryRank(status: string): number {
+  const index = DELIVERY_ORDER.indexOf(status);
+  return index === -1 ? 0 : index;
+}
+
 const DELIVERY_HISTORY_MAP: Record<string, string> = {
   preparing: "Замовлення готується до відправки",
   shipped: "Замовлення відправлено",
@@ -392,22 +399,29 @@ const DELIVERY_HISTORY_MAP: Record<string, string> = {
 
 function syncDeliveryAndTracking(
   extracted: ExtractedFields,
-  order: { id: string; orderNumber: string; deliveryStatus: string | null; trackingNumber: string | null; shippedAt: Date | null; deliveredAt: Date | null; status: string },
+  order: { id: string; orderNumber: string; deliveryStatus: string | null; trackingNumber: string | null; shippedAt: Date | null; deliveredAt: Date | null; status: string; keycrmStatusName: string | null },
   updateData: Record<string, unknown>,
   historyEntries: Array<{ source: string; oldStatus: string; newStatus: string; message: string }>
 ) {
   const effectiveStatus = (updateData.status as string) || order.status;
   const oldDelivery = order.deliveryStatus || "pending";
+  const keycrmStatusName = (updateData.keycrmStatusName as string | undefined) ?? order.keycrmStatusName ?? "";
 
-  // 1. Map delivery status from KeyCRM
-  const mappedDelivery = mapDeliveryStatus(extracted.deliveryStatusRaw);
+  // 1. Map delivery status from KeyCRM: поле доставки, інакше назва статусу («У дорозі», «Доставлено»)
+  const mappedDelivery = mapDeliveryStatus(extracted.deliveryStatusRaw) || mapDeliveryStatus(keycrmStatusName);
   let newDelivery: string | null = null;
   if (mappedDelivery && mappedDelivery !== oldDelivery) newDelivery = mappedDelivery;
 
   // 2. Infer from order status
   if (!newDelivery) {
-    if (effectiveStatus === "delivery" && !["shipped", "in_transit", "arrived"].includes(oldDelivery)) newDelivery = "shipped";
+    if (effectiveStatus === "delivery" && oldDelivery === "pending") newDelivery = "shipped";
     if (effectiveStatus === "completed" && oldDelivery !== "delivered") newDelivery = "delivered";
+  }
+
+  // Статус доставки не знижуємо (напр. «Доставлено» → «Відправлено»); повернення/проблема — завжди
+  if (newDelivery && !["returned", "delivery_issue"].includes(newDelivery) && !["returned", "delivery_issue"].includes(oldDelivery)
+    && deliveryRank(newDelivery) <= deliveryRank(oldDelivery)) {
+    newDelivery = null;
   }
 
   // 3. Tracking — NEVER null out existing TTN (API may just not include it)
