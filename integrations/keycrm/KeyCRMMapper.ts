@@ -1,5 +1,6 @@
 import type { KeyCRMOrderCreate } from "./types";
 import { toHryvni } from "@/shared/money";
+import { normalizePhoneUA } from "@/shared/phone";
 
 interface LocalOrder {
   id: string;
@@ -31,14 +32,6 @@ interface LocalOrder {
     quantity: number;
     imageUrl: string | null;
   }>;
-}
-
-function normalizePhone(phone: string): string {
-  const digits = phone.replace(/[\s\-\(\)]/g, "");
-  if (digits.startsWith("+")) return digits;
-  if (digits.startsWith("0") && digits.length === 10) return `+38${digits}`;
-  if (digits.startsWith("380")) return `+${digits}`;
-  return digits;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -93,7 +86,7 @@ export class KeyCRMMapper {
     sourceId: number
   ): KeyCRMOrderCreate {
     const deliveryService = this.mapDeliveryService(order.deliveryMethod);
-    const phone = normalizePhone(order.customerPhone);
+    const phone = normalizePhoneUA(order.customerPhone);
     const buyerName = (order.customerName || "").trim() || "Клієнт";
 
     const buyer: KeyCRMOrderCreate["buyer"] = {

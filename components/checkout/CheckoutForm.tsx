@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useCartStore } from "@/hooks/useCart";
 import { formatPrice } from "@/shared/money";
-import { normalizePhoneUA, isValidPhoneUA, formatPhoneUA } from "@/shared/phone";
+import { extractPhoneDigitsUA, formatPhoneDigitsUA } from "@/shared/phone";
 import { DELIVERY_METHODS, COD_PREPAYMENT_AMOUNT, MIN_ORDER_AMOUNT, MAX_CART_QUANTITY } from "@/shared/constants";
 import { Spinner } from "@/components/ui/Spinner";
 import { MapPin, Search } from "lucide-react";
@@ -88,7 +88,7 @@ export function CheckoutForm() {
     stockMap[item.productId] ?? item.maxQuantity ?? MAX_CART_QUANTITY;
 
   const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerPhone, setCustomerPhone] = useState(""); // 9 digits after +380
   const [customerEmail, setCustomerEmail] = useState("");
   const [deliveryMethod, setDeliveryMethod] = useState("nova_poshta_branch");
   const [comment, setComment] = useState("");
@@ -247,8 +247,10 @@ export function CheckoutForm() {
     warehouseQuery.length < 2 || w.Description.toLowerCase().includes(warehouseQuery.toLowerCase()) || w.Number.includes(warehouseQuery)
   );
 
-  const handlePhoneBlur = () => {
-    if (customerPhone && isValidPhoneUA(customerPhone)) setCustomerPhone(formatPhoneUA(customerPhone));
+  const handlePhoneChange = (raw: string) => {
+    // Leading 0 and a pasted/typed 380 prefix are dropped automatically
+    setCustomerPhone(extractPhoneDigitsUA(raw).slice(0, 9));
+    setErrors((p) => ({ ...p, customerPhone: "" }));
   };
 
   const validate = (): boolean => {
@@ -260,7 +262,11 @@ export function CheckoutForm() {
       if (over) e.items = `${over.name}: доступно лише ${maxQtyFor(over)} шт.`;
     }
     if (!customerName.trim() || customerName.length < 2) e.customerName = "Вкажіть ім'я";
-    if (!isValidPhoneUA(customerPhone)) e.customerPhone = "Невірний номер телефону";
+    if (customerPhone.length !== 9) {
+      e.customerPhone = customerPhone.length === 0
+        ? "Вкажіть номер телефону"
+        : `Номер має містити 9 цифр після +380 (зараз ${customerPhone.length})`;
+    }
     if (!selectedCity) e.city = "Оберіть місто";
     if (deliveryMethod === "nova_poshta_branch" && !selectedWarehouse) e.warehouse = "Оберіть відділення";
     if (deliveryMethod === "nova_poshta_courier" && !courierAddress.trim()) e.courierAddress = "Вкажіть адресу";
@@ -280,7 +286,7 @@ export function CheckoutForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           customerName: customerName.trim(),
-          customerPhone: normalizePhoneUA(customerPhone),
+          customerPhone: `+380${customerPhone}`,
           customerEmail: customerEmail.trim() || undefined,
           deliveryMethod,
           deliveryCity: selectedCity?.Description || "",
@@ -417,7 +423,25 @@ export function CheckoutForm() {
         <h2 className="text-lg font-semibold mb-4">1. Контактні дані</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <Input id="customerName" label="Ім'я та прізвище *" value={customerName} onChange={(e) => { setCustomerName(e.target.value); setErrors((p) => ({ ...p, customerName: "" })); }} error={errors.customerName} placeholder="Ім'я Прізвище" />
-          <Input id="customerPhone" label="Телефон *" type="tel" value={customerPhone} onChange={(e) => { setCustomerPhone(e.target.value); setErrors((p) => ({ ...p, customerPhone: "" })); }} onBlur={handlePhoneBlur} error={errors.customerPhone} placeholder="+380 XX XXX XX XX" />
+          <div className="w-full">
+            <label htmlFor="customerPhone" className="block text-sm font-medium text-gray-700 mb-1">Телефон *</label>
+            <div className={`flex items-center rounded-lg border text-sm transition-colors focus-within:ring-2 ${errors.customerPhone ? "border-red-300 focus-within:border-red-500 focus-within:ring-red-200" : "border-gray-300 focus-within:border-green-500 focus-within:ring-green-200"}`}>
+              <span className="pl-3 pr-1 text-gray-700 select-none">+380</span>
+              <input
+                id="customerPhone"
+                type="tel"
+                inputMode="numeric"
+                autoComplete="tel"
+                value={formatPhoneDigitsUA(customerPhone)}
+                onChange={(e) => handlePhoneChange(e.target.value)}
+                placeholder="XX XXX XX XX"
+                className="w-full rounded-r-lg bg-transparent py-2 pr-3 focus:outline-none"
+              />
+            </div>
+            {errors.customerPhone
+              ? <p className="mt-1 text-xs text-red-600">{errors.customerPhone}</p>
+              : customerPhone.length > 0 && customerPhone.length < 9 && <p className="mt-1 text-xs text-gray-500">Ще {9 - customerPhone.length} {9 - customerPhone.length === 1 ? "цифра" : 9 - customerPhone.length < 5 ? "цифри" : "цифр"}</p>}
+          </div>
           <Input id="customerEmail" label="Email" type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="email@example.com" className="md:col-span-2" />
         </div>
       </section>

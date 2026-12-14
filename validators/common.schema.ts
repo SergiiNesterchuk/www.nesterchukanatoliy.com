@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidPhoneUA, normalizePhoneUA } from "@/shared/phone";
 
 export const paginationSchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
@@ -11,8 +12,9 @@ export const slugSchema = z.string().min(1).max(200).regex(/^[a-z0-9-]+$/);
 
 export const phoneSchema = z
   .string()
-  .min(10)
   .max(20)
-  .regex(/^[\d\s\+\-\(\)]+$/);
+  .regex(/^[\d\s\+\-\(\)]+$/, "Невірний номер телефону")
+  .refine(isValidPhoneUA, "Номер має містити 9 цифр після +380")
+  .transform(normalizePhoneUA);
 
 export const emailSchema = z.string().email().max(255).optional().or(z.literal(""));
