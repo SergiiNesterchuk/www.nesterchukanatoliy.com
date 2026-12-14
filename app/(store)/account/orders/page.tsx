@@ -3,25 +3,13 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/shared/db";
 import { formatPrice } from "@/shared/money";
-import { customerOrderStatus } from "@/shared/order-statuses";
+import { ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS, customerOrderStatus } from "@/shared/order-statuses";
 import { ShoppingBag } from "lucide-react";
 
 export const dynamic = "force-dynamic";
 
-const STATUS_LABELS: Record<string, string> = {
-  new: "Нове", awaiting_payment: "Очікує оплати", approval: "Прийнято", production: "Виробництво",
-  delivery: "Доставка", completed: "Виконано", cancelled: "Скасовано",
-  confirmed: "Підтверджено", processing: "В обробці", paid: "Оплачено",
-  shipped: "Відправлено", delivered: "Доставлено",
-};
-
-const PAYMENT_LABELS: Record<string, string> = {
-  pending: "Очікує", cod_pending: "При отриманні", awaiting_prepayment: "Очікує авансу",
-  partial_paid: "Аванс", paid: "Оплачено",
-  failed: "Не пройшла", prepayment_failed: "Аванс не пройшов",
-  refunded: "Повернено", cancelled: "Скасовано",
-};
-
+const STATUS_LABELS = ORDER_STATUS_LABELS;
+const PAYMENT_LABELS = PAYMENT_STATUS_LABELS;
 function badge(value: string, labels: Record<string, string>) {
   const text = labels[value] || value;
   const color = ["paid", "completed", "delivered", "partial_paid"].includes(value)

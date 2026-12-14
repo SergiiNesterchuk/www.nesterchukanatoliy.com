@@ -308,7 +308,7 @@ export function mapKeycrmToPublicStatus(
 // ---------------------------------------------------------------------------
 
 export const PUBLIC_STATUS_LABELS: Record<PublicOrderStatus, string> = {
-  new: "Нове",
+  new: "Нове замовлення",
   awaiting_payment: "Очікує оплати",
   approval: "Прийнято",
   production: "Виробництво",

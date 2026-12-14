@@ -41,6 +41,7 @@ export const PAYMENT_STATUS_LABELS: Record<string, string> = {
 // ---------------------------------------------------------------------------
 
 export const DELIVERY_STATUS_LABELS: Record<string, string> = {
+  none: "—",
   awaiting_payment: "Після оплати",
   pending: "Очікує відправки",
   preparing: "Готується до відправки",
@@ -80,6 +81,11 @@ export function customerTrackingNumber(order: { status: string; paymentStatus: s
 
 /** Статус доставки для клієнта: до оплати — «Після оплати». */
 export function customerDeliveryStatus(order: { status: string; paymentStatus: string; deliveryStatus: string | null }): string {
+  // Скасоване замовлення: реальний стан посилки, якщо її відправляли, інакше доставки немає («—»)
+  if (order.status === "cancelled") {
+    const moved = ["shipped", "in_transit", "arrived", "delivered", "returned", "delivery_issue"].includes(order.deliveryStatus || "");
+    return moved ? order.deliveryStatus! : "none";
+  }
   if (order.status !== "completed" && !isPaymentReceived(order.paymentStatus)) return "awaiting_payment";
   return order.deliveryStatus || "pending";
 }
@@ -118,6 +124,11 @@ export function formatHistoryMessage(entry: {
     return PAYMENT_HISTORY_LABELS[newStatus] || message || PAYMENT_STATUS_LABELS[newStatus] || newStatus;
   }
 
+  // KeyCRM / cron: зміни оплати підписуємо так само, як статус оплати
+  if ((source === "keycrm_webhook" || source === "keycrm_cron") && isKeycrmPaymentEntry(newStatus, message)) {
+    return PAYMENT_HISTORY_LABELS[newStatus] || PAYMENT_STATUS_LABELS[newStatus] || withCurrentWording(message) || newStatus;
+  }
+
   // KeyCRM / cron status changes
   if (source === "keycrm_webhook" || source === "keycrm_cron") {
     const label = ORDER_STATUS_LABELS[newStatus];
@@ -132,13 +143,28 @@ export function formatHistoryMessage(entry: {
   }
 
   // Local / checkout events — use message directly
-  if (message) return message;
+  if (message) return withCurrentWording(message);
 
   // Fallback: try order status label
   return ORDER_STATUS_LABELS[newStatus] || PAYMENT_STATUS_LABELS[newStatus] || newStatus;
 }
 
+/** Запис історії KeyCRM про оплату (а не про статус замовлення). */
+function isKeycrmPaymentEntry(newStatus: string, message?: string | null): boolean {
+  if (newStatus === "cancelled") return (message || "").startsWith("Платіж");
+  return newStatus in PAYMENT_STATUS_LABELS && !(newStatus in PUBLIC_STATUS_LABELS);
+}
+
+/** Старі записи історії: «передплата» → «аванс» (так названо скрізь із травня 2026). */
+function withCurrentWording(message?: string | null): string {
+  return (message || "")
+    .replace(/Передплат(а|и|у|ою)/g, (_m, end: string) => ({ а: "Аванс", и: "Авансу", у: "Аванс", ою: "Авансом" }[end] || "Аванс"))
+    .replace(/передплат(а|и|у|ою)/g, (_m, end: string) => ({ а: "аванс", и: "авансу", у: "аванс", ою: "авансом" }[end] || "аванс"));
+}
+
 const PAYMENT_HISTORY_LABELS: Record<string, string> = {
+  pending: "Очікує оплати",
+  awaiting_prepayment: "Очікує авансу",
   paid: "Замовлення оплачено",
   partial_paid: "Аванс отримано",
   failed: "Оплата не пройшла",

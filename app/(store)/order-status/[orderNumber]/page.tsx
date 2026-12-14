@@ -7,6 +7,7 @@ import { formatPrice } from "@/shared/money";
 import { Spinner } from "@/components/ui/Spinner";
 import { Package, CreditCard, Truck, Clock, XCircle, ArrowLeft } from "lucide-react";
 import { CopyButton } from "@/components/ui/CopyButton";
+import { DELIVERY_STATUS_LABELS, ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "@/shared/order-statuses";
 
 interface OrderDetail {
   orderNumber: string;
@@ -29,32 +30,9 @@ interface OrderDetail {
   statusHistory: Array<{ status: string; source: string; message: string | null; createdAt: string }>;
 }
 
-// -- Order statuses (6 global + legacy) --
-const ORDER_LABELS: Record<string, string> = {
-  new: "Нове замовлення", awaiting_payment: "Очікує оплати", approval: "Прийнято", production: "Виробництво",
-  delivery: "Доставка", completed: "Виконано", cancelled: "Скасовано",
-  confirmed: "Підтверджено", processing: "В обробці", paid: "Оплачено",
-  shipped: "Відправлено", delivered: "Доставлено",
-};
-
-// -- Payment statuses (clear refund vs failed) --
-const PAYMENT_LABELS: Record<string, string> = {
-  pending: "Очікує оплати", awaiting_prepayment: "Очікує авансу",
-  partial_paid: "Аванс отримано", cod_pending: "Оплата при отриманні",
-  paid: "Оплачено", failed: "Оплата не пройшла",
-  prepayment_failed: "Аванс не пройшов",
-  refunded: "Кошти повернено", cancelled: "Платіж скасовано",
-};
-
-// -- Delivery statuses --
-const DELIVERY_LABELS: Record<string, string> = {
-  awaiting_payment: "Після оплати",
-  pending: "Очікує відправки", preparing: "Готується до відправки",
-  shipped: "Відправлено", in_transit: "В дорозі",
-  arrived: "Прибуло у відділення", delivered: "Доставлено",
-  returned: "Повернення", delivery_issue: "Проблема з доставкою",
-};
-
+const ORDER_LABELS = ORDER_STATUS_LABELS;
+const PAYMENT_LABELS = PAYMENT_STATUS_LABELS;
+const DELIVERY_LABELS = DELIVERY_STATUS_LABELS;
 function statusColor(s: string) {
   if (["paid", "completed", "delivered", "partial_paid"].includes(s)) return "text-green-600 bg-green-50";
   if (["cancelled", "failed", "refunded", "prepayment_failed"].includes(s)) return "text-red-600 bg-red-50";

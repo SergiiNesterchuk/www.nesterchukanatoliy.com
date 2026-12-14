@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { formatPrice } from "@/shared/money";
 import { Package, Truck, CreditCard, Clock } from "lucide-react";
+import { DELIVERY_STATUS_LABELS, ORDER_STATUS_LABELS, PAYMENT_STATUS_LABELS } from "@/shared/order-statuses";
 
 interface OrderStatus {
   orderNumber: string;
@@ -26,18 +27,8 @@ interface OrderStatus {
   statusHistory: Array<{ status: string; message: string | null; createdAt: string }>;
 }
 
-const STATUS_LABELS: Record<string, string> = {
-  new: "Нове замовлення", awaiting_payment: "Очікує оплати", approval: "Прийнято",
-  production: "Виробництво", delivery: "Доставка",
-  confirmed: "Підтверджено", processing: "В обробці",
-  paid: "Оплачено", partial_paid: "Аванс отримано", shipped: "Відправлено", delivered: "Доставлено",
-  completed: "Виконано", cancelled: "Скасовано",
-};
-
-const PAYMENT_LABELS: Record<string, string> = {
-  pending: "Очікує оплати", awaiting_prepayment: "Очікує авансу", partial_paid: "Аванс отримано", cod_pending: "Оплата при отриманні", paid: "Оплачено", failed: "Помилка оплати", prepayment_failed: "Аванс не завершено", refunded: "Повернено", cancelled: "Платіж скасовано",
-};
-
+const STATUS_LABELS = ORDER_STATUS_LABELS;
+const PAYMENT_LABELS = PAYMENT_STATUS_LABELS;
 interface OrderListItem {
   orderNumber: string;
   status: string;
@@ -209,7 +200,7 @@ export default function OrderStatusPage() {
                 <div>
                   <div className="text-xs text-gray-500">Доставка</div>
                   <span className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${statusColor(order.deliveryStatus || "pending")}`}>
-                    {order.deliveryStatus === "awaiting_payment" ? "Після оплати" : order.deliveryStatus === "shipped" ? "Відправлено" : order.deliveryStatus === "delivered" ? "Доставлено" : "Очікує"}
+                    {DELIVERY_STATUS_LABELS[order.deliveryStatus || "pending"] || order.deliveryStatus}
                   </span>
                 </div>
               </div>
