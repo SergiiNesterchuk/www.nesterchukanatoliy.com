@@ -31,6 +31,7 @@ export default function AdminOrdersPage() {
   const [crmProblems, setCrmProblems] = useState(0);
   const [loadError, setLoadError] = useState("");
   const [resolving, setResolving] = useState<string | null>(null);
+  const [isAdmin, setIsAdmin] = useState(false);
 
   const load = (q = "", problems = onlyProblems) => {
     setLoading(true);
@@ -45,6 +46,7 @@ export default function AdminOrdersPage() {
         if (d.success) {
           setOrders(d.data);
           setCrmProblems(d.meta?.counts?.crmProblems ?? 0);
+          setIsAdmin(d.meta?.isAdmin === true);
         } else setLoadError(d.error?.message || "Помилка завантаження");
       })
       .catch(() => setLoadError("Не вдалося завантажити замовлення."))
@@ -111,7 +113,7 @@ export default function AdminOrdersPage() {
         <button onClick={() => toggleProblems(true)} className={`px-3 py-1.5 rounded-full text-sm border ${onlyProblems ? "bg-red-600 text-white border-red-600" : "bg-white text-gray-600 border-gray-300"}`}>
           Проблеми з CRM{crmProblems > 0 ? ` (${crmProblems})` : ""}
         </button>
-        {onlyProblems && crmProblems > 0 && (
+        {isAdmin && onlyProblems && crmProblems > 0 && (
           <button onClick={() => resolveSync("all")} disabled={resolving !== null}
             className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50">
             <CheckCircle className="h-4 w-4 text-green-600" />
@@ -177,10 +179,12 @@ export default function AdminOrdersPage() {
                     {order.crmSyncIssue && (
                       <>
                         <div className="text-xs text-red-600 mt-1 text-left line-clamp-2" title={order.crmSyncIssue}>{order.crmSyncIssue}</div>
-                        <button onClick={(e) => { e.stopPropagation(); resolveSync(order.id); }} disabled={resolving !== null}
-                          className="mt-1 inline-flex items-center gap-1 text-xs text-gray-500 hover:text-green-700 disabled:opacity-50">
-                          <CheckCircle className="h-3.5 w-3.5" /> {resolving === order.id ? "..." : "Вирішено"}
-                        </button>
+                        {isAdmin && (
+                          <button onClick={(e) => { e.stopPropagation(); resolveSync(order.id); }} disabled={resolving !== null}
+                            className="mt-1 inline-flex items-center gap-1 text-xs text-gray-500 hover:text-green-700 disabled:opacity-50">
+                            <CheckCircle className="h-3.5 w-3.5" /> {resolving === order.id ? "..." : "Вирішено"}
+                          </button>
+                        )}
                       </>
                     )}
                     {order.keycrmSyncResolvedAt && (

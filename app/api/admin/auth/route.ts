@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createHash } from "crypto";
 import { prisma } from "@/shared/db";
 import { successResponse, errorResponse } from "@/shared/api-response";
+import { hashPassword, verifyPassword } from "@/shared/password";
+import { ADMIN_COOKIE, ADMIN_SESSION_TTL_SECONDS, createAdminSessionToken } from "@/shared/admin-session";
 
 export async function POST(request: NextRequest) {
   try {
@@ -11,36 +12,39 @@ export async function POST(request: NextRequest) {
       return errorResponse(new Error("Email and password required"));
     }
 
-    const user = await prisma.adminUser.findUnique({
-      where: { email },
+    const user = await prisma.adminUser.findFirst({
+      where: { email: { equals: String(email).trim(), mode: "insensitive" } },
     });
 
-    if (!user) {
+    if (!user || (user.role !== "admin" && user.role !== "manager")) {
       return NextResponse.json(
         { success: false, error: { code: "AUTH_FAILED", message: "Невірні дані" } },
         { status: 401 }
       );
     }
 
-    const hash = createHash("sha256").update(password).digest("hex");
-    if (hash !== user.passwordHash) {
+    const { ok, needsRehash } = await verifyPassword(String(password), user.passwordHash);
+    if (!ok) {
       return NextResponse.json(
         { success: false, error: { code: "AUTH_FAILED", message: "Невірні дані" } },
         { status: 401 }
       );
     }
 
-    // Set admin cookie
-    const token = createHash("sha256")
-      .update(`${user.id}-${Date.now()}-${process.env.ADMIN_JWT_SECRET}`)
-      .digest("hex");
+    // Старий хеш (sha256 без солі) — оновити до scrypt
+    if (needsRehash) {
+      await prisma.adminUser.update({ where: { id: user.id }, data: { passwordHash: await hashPassword(String(password)) } });
+    }
 
-    const response = successResponse({ name: user.name, email: user.email });
-    response.cookies.set("admin_token", token, {
+    // Підписана сесія: id користувача, роль, термін дії
+    const token = await createAdminSessionToken(user.id, user.role);
+
+    const response = successResponse({ name: user.name, email: user.email, role: user.role });
+    response.cookies.set(ADMIN_COOKIE, token, {
       httpOnly: true,
       secure: process.env.NODE_ENV === "production",
       sameSite: "lax",
-      maxAge: 60 * 60 * 24, // 24 hours
+      maxAge: ADMIN_SESSION_TTL_SECONDS,
       path: "/",
     });
 

@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { prisma } from "@/shared/db";
-import { adminGuard } from "@/shared/admin-auth";
+import { adminGuard, getAdminSession } from "@/shared/admin-auth";
 import { successResponse, errorResponse } from "@/shared/api-response";
 import { crmProblemWhere, describeCrmSyncProblem } from "@/shared/crm-sync-problems";
 
@@ -25,6 +25,13 @@ export const GET = adminGuard(async (req: NextRequest) => {
         { customerPhone: { contains: search } },
         { customerEmail: { contains: search, mode: "insensitive" } },
       ];
+      // Телефон у будь-якому вигляді (093 000 30 08, 0930003008, +380…) → цифри без 380/0 на початку
+      let phoneDigits = search.replace(/\D/g, "");
+      if (phoneDigits.startsWith("380")) phoneDigits = phoneDigits.slice(3);
+      phoneDigits = phoneDigits.replace(/^0+/, "");
+      if (phoneDigits.length >= 4) {
+        (where.OR as unknown[]).push({ customerPhone: { contains: phoneDigits } });
+      }
     }
 
     const [rows, total, crmProblems] = await Promise.all([
@@ -40,8 +47,10 @@ export const GET = adminGuard(async (req: NextRequest) => {
     ]);
 
     const items = rows.map((o) => ({ ...o, crmSyncIssue: describeCrmSyncProblem(o) }));
-    return successResponse(items, { total, page, pages: Math.ceil(total / limit), counts: { crmProblems } });
+    // isAdmin — чи показувати дії лише для адміна (сервер їх і так не дасть виконати менеджеру)
+    const isAdmin = (await getAdminSession())?.role === "admin";
+    return successResponse(items, { total, page, pages: Math.ceil(total / limit), counts: { crmProblems }, isAdmin });
   } catch (error) {
     return errorResponse(error);
   }
-});
+}, { roles: ["admin", "manager"] });

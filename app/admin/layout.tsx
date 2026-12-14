@@ -14,8 +14,11 @@ import {
   CreditCard,
   Star,
   LogOut,
+  Users,
 } from "lucide-react";
 import { AdminMobileNav } from "@/components/admin/AdminMobileNav";
+import { getAdminSession } from "@/shared/admin-auth";
+import { canManagerOpenPage } from "@/shared/admin-session";
 
 const navItems = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
@@ -31,13 +34,19 @@ const navItems = [
   { href: "/admin/branding", label: "Брендинг", icon: Home },
   { href: "/admin/integration-logs", label: "Інтеграції", icon: AlertCircle },
   { href: "/admin/settings", label: "Налаштування", icon: Settings },
+  { href: "/admin/users", label: "Користувачі", icon: Users },
 ];
 
-export default function AdminLayout({
+export default async function AdminLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  // Менеджер бачить у меню лише доступні йому розділи (доступ обмежено ще й на сервері)
+  const session = await getAdminSession();
+  const isManager = session?.role === "manager";
+  const visibleNavItems = isManager ? navItems.filter((item) => canManagerOpenPage(item.href)) : navItems;
+
   return (
     <div className="min-h-screen bg-gray-50 flex flex-col">
       <StagingBanner />
@@ -45,10 +54,10 @@ export default function AdminLayout({
       {/* Desktop Sidebar */}
       <aside className="w-64 bg-white border-r hidden md:flex flex-col flex-shrink-0">
         <div className="p-4 border-b">
-          <h1 className="font-bold text-gray-900">Адмін-панель</h1>
+          <h1 className="font-bold text-gray-900">{isManager ? "Панель менеджера" : "Адмін-панель"}</h1>
         </div>
         <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {navItems.map((item) => (
+          {visibleNavItems.map((item) => (
             <Link
               key={item.href}
               href={item.href}
@@ -80,7 +89,7 @@ export default function AdminLayout({
       {/* Content area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Mobile navigation */}
-        <AdminMobileNav />
+        <AdminMobileNav isManager={isManager} />
 
         {/* Main content */}
         <main className="flex-1 overflow-auto">
