@@ -64,6 +64,19 @@ export default function AdminOrdersPage() {
   const handleSearch = () => load(search);
 
   // Позначити вирішеними: одне замовлення (id) або всі проблемні ("all")
+  const [digestState, setDigestState] = useState<"idle" | "sending" | string>("idle");
+  const sendPaidDigest = async () => {
+    if (!window.confirm("Надіслати в Telegram-групу всі замовлення, оплачені за сьогодні?")) return;
+    setDigestState("sending");
+    try {
+      const res = await adminFetch("/api/admin/notifications/paid-today", { method: "POST" });
+      const d = await res.json();
+      setDigestState(d.success ? `Надіслано в групу: ${d.data.sent} з ${d.data.count}` : (d.error?.message || "Помилка"));
+    } catch {
+      setDigestState("Немає з'єднання з сервером");
+    }
+  };
+
   const resolveSync = async (target: string) => {
     if (target === "all" && !confirm(`Позначити всі ${crmProblems} проблем синхронізації як вирішені?`)) return;
     setResolving(target);
@@ -114,6 +127,13 @@ export default function AdminOrdersPage() {
         <button onClick={() => toggleProblems(true)} className={`px-3 py-1.5 rounded-full text-sm border ${onlyProblems ? "bg-red-600 text-white border-red-600" : "bg-white text-gray-600 border-gray-300"}`}>
           Проблеми з CRM{crmProblems > 0 ? ` (${crmProblems})` : ""}
         </button>
+        {isAdmin && (
+          <button onClick={sendPaidDigest} disabled={digestState === "sending"}
+            className="px-3 py-1.5 rounded-full text-sm border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50">
+            {digestState === "sending" ? "Надсилаємо…" : "📨 Оплачені за сьогодні → Telegram"}
+          </button>
+        )}
+        {digestState !== "idle" && digestState !== "sending" && <span className="text-sm text-gray-600">{digestState}</span>}
         {isAdmin && onlyProblems && crmProblems > 0 && (
           <button onClick={() => resolveSync("all")} disabled={resolving !== null}
             className="ml-auto inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm border border-gray-300 bg-white text-gray-700 hover:bg-gray-50 disabled:opacity-50">

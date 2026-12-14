@@ -9,7 +9,7 @@ const logger = createLogger("AlertService");
  * Потрібні змінні середовища TELEGRAM_ALERT_BOT_TOKEN і TELEGRAM_ALERT_CHAT_ID;
  * якщо їх немає — сповіщення лише пишеться в лог (сайт працює як раніше).
  */
-export async function sendTelegramAlert(text: string): Promise<boolean> {
+export async function sendTelegramAlert(text: string, options: { html?: boolean } = {}): Promise<boolean> {
   const token = (process.env.TELEGRAM_ALERT_BOT_TOKEN || "").trim();
   const chatId = (process.env.TELEGRAM_ALERT_CHAT_ID || "").trim();
   const message = isStaging ? `[ТЕСТОВИЙ САЙТ]\n${text}` : text;
@@ -23,7 +23,13 @@ export async function sendTelegramAlert(text: string): Promise<boolean> {
     const response = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ chat_id: chatId, text: message, disable_web_page_preview: true }),
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: message,
+        disable_web_page_preview: true,
+        ...(options.html ? { parse_mode: "HTML" } : {}),
+      }),
+      signal: AbortSignal.timeout(10000),
     });
     const responseText = await response.text();
 

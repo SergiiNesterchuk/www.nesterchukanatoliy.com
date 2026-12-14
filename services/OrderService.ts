@@ -269,6 +269,11 @@ export class OrderService {
       });
     });
 
+    // Telegram-група — той самий шлях, що й у справжньому колбеку
+    import("@/services/OrderPaidNotifier")
+      .then(({ notifyOrderPaid }) => notifyOrderPaid(order.id, amount))
+      .catch(() => {});
+
     logger.info("Mock payment applied", { orderId: order.id, orderNumber: order.orderNumber, amount, status: newPaymentStatus });
   }
 
@@ -352,6 +357,11 @@ export class OrderService {
           });
         });
       }
+
+      // Telegram-група: оплачене замовлення (один раз; помилки Telegram не впливають на оплату)
+      import("@/services/OrderPaidNotifier")
+        .then(({ notifyOrderPaid }) => notifyOrderPaid(order.id, result.amount))
+        .catch(() => {});
 
       logger.info("Payment successful", { orderId: order.id, orderNumber: order.orderNumber });
 
