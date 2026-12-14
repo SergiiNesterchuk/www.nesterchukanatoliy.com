@@ -74,7 +74,12 @@ export async function POST(request: NextRequest) {
 // ---------------------------------------------------------------------------
 
 async function syncOrderSnapshot(keycrmOrderId: string, eventName: string, context: Record<string, unknown>) {
-  const order = await prisma.order.findFirst({ where: { keycrmOrderId } });
+  let order = await prisma.order.findFirst({ where: { keycrmOrderId } });
+  if (!order) {
+    // Вебхук на щойно створене замовлення може прийти раніше, ніж ми зберегли його ID
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    order = await prisma.order.findFirst({ where: { keycrmOrderId } });
+  }
   if (!order) {
     logger.warn("Webhook: order not found locally", { keycrmOrderId, event: eventName });
     await IntegrationLogRepository.create({

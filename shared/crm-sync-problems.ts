@@ -3,7 +3,7 @@
  *
  * Проблема = будь-що з:
  *  - keycrmSyncStatus "failed";
- *  - "pending" довше за CRM_STALE_PENDING_MINUTES (фонова синхронізація не відпрацювала
+ *  - "pending"/"creating" довше за CRM_STALE_PENDING_MINUTES (фонова синхронізація не відпрацювала
  *    і не залишила помилки — напр. рестарт сервера посеред запиту);
  *  - "synced", але з попередженням у keycrmSyncError (напр. оплата не прикріпилась).
  *
@@ -20,7 +20,7 @@ export function crmProblemWhere(now = new Date()) {
     keycrmSyncResolvedAt: null,
     OR: [
       { keycrmSyncStatus: "failed" },
-      { keycrmSyncStatus: "pending", updatedAt: { lt: staleBefore } },
+      { keycrmSyncStatus: { in: ["pending", "creating"] }, updatedAt: { lt: staleBefore } },
       { keycrmSyncStatus: "synced", keycrmSyncError: { not: null } },
     ],
   };
@@ -46,7 +46,7 @@ export function describeCrmSyncProblem(order: SyncFields, now = new Date()): str
     return `${reason}${exhausted}`;
   }
 
-  if (order.keycrmSyncStatus === "pending") {
+  if (order.keycrmSyncStatus === "pending" || order.keycrmSyncStatus === "creating") {
     const minutes = Math.floor((now.getTime() - new Date(order.updatedAt).getTime()) / 60000);
     if (minutes < CRM_STALE_PENDING_MINUTES) return null;
     if (!crmSyncEnabled) return "Синхронізація з KeyCRM вимкнена на цьому середовищі.";
