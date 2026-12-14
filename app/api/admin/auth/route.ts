@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/shared/db";
 import { successResponse, errorResponse } from "@/shared/api-response";
+import { ValidationError } from "@/shared/errors";
 import { hashPassword, verifyPassword } from "@/shared/password";
 import { ADMIN_COOKIE, ADMIN_SESSION_TTL_SECONDS, createAdminSessionToken } from "@/shared/admin-session";
 
@@ -9,7 +10,7 @@ export async function POST(request: NextRequest) {
     const { email, password } = await request.json();
 
     if (!email || !password) {
-      return errorResponse(new Error("Email and password required"));
+      return errorResponse(new ValidationError("Введіть email і пароль."));
     }
 
     const user = await prisma.adminUser.findFirst({
