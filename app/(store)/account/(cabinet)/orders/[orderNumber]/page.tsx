@@ -1,5 +1,9 @@
-import { auth } from "@/auth";
 import { redirect, notFound } from "next/navigation";
+import { getAccountUser, orderByNumberWhere } from "@/shared/account";
+import { canPayOrder } from "@/shared/account-rules";
+import { formatPhoneUA } from "@/shared/phone";
+import { statusColor } from "@/components/account/StatusBadge";
+import { PayOrderButton } from "@/components/account/PayOrderButton";
 import Link from "next/link";
 import { prisma } from "@/shared/db";
 import { formatPrice } from "@/shared/money";
@@ -13,35 +17,21 @@ export const dynamic = "force-dynamic";
 const ORDER_LABELS = ORDER_STATUS_LABELS;
 const PAYMENT_LABELS = PAYMENT_STATUS_LABELS;
 const DELIVERY_LABELS = DELIVERY_STATUS_LABELS;
-function statusColor(s: string) {
-  if (["paid", "completed", "delivered", "partial_paid"].includes(s)) return "text-green-600 bg-green-50";
-  if (["cancelled", "failed", "refunded", "prepayment_failed"].includes(s)) return "text-red-600 bg-red-50";
-  if (["delivery", "shipped", "production", "processing", "in_transit", "preparing", "arrived"].includes(s)) return "text-blue-600 bg-blue-50";
-  if (["delivery_issue", "returned"].includes(s) && !["cancelled", "failed", "refunded", "prepayment_failed"].includes(s)) return "text-orange-600 bg-orange-50";
-  return "text-yellow-600 bg-yellow-50";
-}
-
 export default async function AccountOrderDetailPage({
   params,
 }: {
   params: Promise<{ orderNumber: string }>;
 }) {
-  const session = await auth();
-  if (!session?.user?.email) redirect("/account/login");
+  const user = await getAccountUser();
+  if (!user) redirect("/account/login");
 
   const { orderNumber } = await params;
   const decodedNumber = decodeURIComponent(orderNumber);
 
   const order = await prisma.order.findFirst({
-    where: {
-      customerEmail: session.user.email,
-      OR: [
-        { orderNumber: decodedNumber },
-        { publicOrderNumber: decodedNumber },
-      ],
-    },
+    where: orderByNumberWhere(user, decodedNumber),
     include: {
-      items: true,
+      items: { include: { product: { select: { slug: true, isActive: true } } } },
       statusHistory: { orderBy: { createdAt: "desc" }, take: 20 },
     },
   });
@@ -58,7 +48,7 @@ export default async function AccountOrderDetailPage({
   const trackingNumber = customerTrackingNumber(order);
 
   return (
-    <div className="max-w-2xl mx-auto px-4 py-8">
+    <div className="max-w-2xl">
       <Link href="/account/orders" className="text-sm text-gray-500 hover:text-gray-700 flex items-center gap-1 mb-4">
         <ArrowLeft className="h-4 w-4" /> Мої замовлення
       </Link>
@@ -135,15 +125,28 @@ export default async function AccountOrderDetailPage({
             Аванс {prepayUAH} грн. Решта при отриманні: {remainingUAH} грн
           </div>
         )}
+
+        {canPayOrder(order) && (
+          <div className="mt-4 flex items-center justify-between gap-3 bg-yellow-50 rounded-lg p-3">
+            <span className="text-sm text-yellow-800">Замовлення ще не оплачене</span>
+            <PayOrderButton orderNumber={num} size="md" />
+          </div>
+        )}
       </div>
 
       {/* Delivery details */}
       <div className="bg-white rounded-xl border p-6 mb-6">
         <h2 className="font-semibold mb-3">Доставка</h2>
         <div className="text-sm space-y-1 text-gray-600">
-          <div><span className="text-gray-500">Отримувач:</span> {order.customerName}</div>
+          <div><span className="text-gray-500">Покупець:</span> {order.customerName}, {formatPhoneUA(order.customerPhone)}</div>
+          {order.recipientName && (
+            <div><span className="text-gray-500">Отримувач:</span> {order.recipientName}{order.recipientPhone ? `, ${formatPhoneUA(order.recipientPhone)}` : ""}</div>
+          )}
           {order.deliveryCity && <div><span className="text-gray-500">Місто:</span> {order.deliveryCity}</div>}
-          {order.deliveryBranchName && <div><span className="text-gray-500">Адреса:</span> {order.deliveryBranchName}</div>}
+          {order.deliveryBranchName && <div><span className="text-gray-500">Відділення:</span> {order.deliveryBranchName}</div>}
+          {order.deliveryMethod === "nova_poshta_courier" && order.deliveryAddress && (
+            <div><span className="text-gray-500">Адреса:</span> {order.deliveryAddress}</div>
+          )}
         </div>
       </div>
 
@@ -151,12 +154,23 @@ export default async function AccountOrderDetailPage({
       <div className="bg-white rounded-xl border p-6 mb-6">
         <h2 className="font-semibold mb-3">Товари</h2>
         <div className="divide-y">
-          {order.items.map((item) => (
-            <div key={item.id} className="flex justify-between py-2 text-sm">
-              <span>{item.name} × {item.quantity}</span>
-              <span className="font-medium">{formatPrice(item.lineTotal)}</span>
-            </div>
-          ))}
+          {order.items.map((item) => {
+            const productUrl = item.product?.isActive ? `/${item.product.slug}/` : null;
+            return (
+              <div key={item.id} className="flex items-center gap-3 py-2 text-sm">
+                {item.imageUrl
+                  ? <img src={item.imageUrl} alt="" className="h-12 w-12 rounded object-cover flex-shrink-0 bg-gray-50" />
+                  : <div className="h-12 w-12 rounded bg-gray-50 flex-shrink-0" />}
+                <div className="flex-1 min-w-0">
+                  {productUrl
+                    ? <Link href={productUrl} className="hover:text-green-700">{item.name}</Link>
+                    : <span>{item.name}</span>}
+                  <div className="text-xs text-gray-400">{formatPrice(item.price)} × {item.quantity}</div>
+                </div>
+                <span className="font-medium flex-shrink-0">{formatPrice(item.lineTotal)}</span>
+              </div>
+            );
+          })}
         </div>
         <div className="border-t mt-2 pt-2 flex justify-between font-semibold">
           <span>Разом</span><span>{formatPrice(order.total)}</span>

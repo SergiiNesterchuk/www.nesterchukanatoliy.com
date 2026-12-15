@@ -6,6 +6,8 @@ import { prisma } from "@/shared/db";
 import { COD_PREPAYMENT_AMOUNT } from "@/shared/constants";
 import { isMockPayments, crmSyncEnabled } from "@/shared/features";
 import { ValidationError } from "@/shared/errors";
+import { getAccountUser } from "@/shared/account";
+import { AccountService } from "@/services/AccountService";
 
 export async function POST(request: NextRequest) {
   try {
@@ -33,11 +35,17 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Покупець увійшов у кабінет — замовлення прив'язується до акаунта
+    const accountUser = await getAccountUser().catch(() => null);
+
     // For COD: set prepayment fields before order creation
     const order = await OrderService.createOrder({
       customerName: validated.customerName,
       customerPhone: validated.customerPhone,
-      customerEmail: validated.customerEmail || undefined,
+      customerEmail: validated.customerEmail || accountUser?.email || undefined,
+      userId: accountUser?.id,
+      recipientName: validated.recipientName,
+      recipientPhone: validated.recipientPhone,
       deliveryMethod: validated.deliveryMethod,
       deliveryCity: validated.deliveryCity,
       deliveryAddress: validated.deliveryAddress,
@@ -53,6 +61,8 @@ export async function POST(request: NextRequest) {
       utmContent: validated.utmContent,
       idempotencyKey: validated.idempotencyKey,
     });
+
+    if (accountUser) await AccountService.rememberCheckoutDetails(accountUser.id, validated);
 
     if (isCod) {
       // COD with prepayment 200 UAH

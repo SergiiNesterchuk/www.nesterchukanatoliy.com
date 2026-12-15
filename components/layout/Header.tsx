@@ -7,6 +7,21 @@ import { CategoryService } from "@/services/CategoryService";
 import { PageRepository } from "@/repositories/PageRepository";
 import { prisma } from "@/shared/db";
 import { SITE_NAME } from "@/shared/constants";
+import { getAccountUser } from "@/shared/account";
+import { splitFullName } from "@/shared/account-rules";
+import { AccountMenu } from "./AccountMenu";
+
+/** Ім'я покупця, що увійшов (для меню кабінету), або null. */
+async function getAccountName(): Promise<string | null> {
+  try {
+    const account = await getAccountUser();
+    if (!account) return null;
+    const user = await prisma.user.findUnique({ where: { id: account.id }, select: { firstName: true, name: true } });
+    return user?.firstName || splitFullName(user?.name || "").firstName || account.email.split("@")[0];
+  } catch {
+    return null;
+  }
+}
 
 export async function Header() {
   let categories: Awaited<ReturnType<typeof CategoryService.getAll>> = [];
@@ -53,6 +68,8 @@ export async function Header() {
     }
   } catch { /* DB unavailable */ }
 
+  const accountName = await getAccountName();
+
   return (
     <header className="sticky top-0 z-30 bg-white">
       <TopBar />
@@ -67,16 +84,13 @@ export async function Header() {
               phoneText={phoneText}
               phoneNumber={phoneNumber}
               phoneLinkType={phoneLinkType}
+              accountName={accountName}
             />
             <Logo logoUrl={logoUrl} siteName={siteName} mobileTitle={mobileTitle} showNameOnMobile={showNameOnMobile} />
             <Navigation categories={categories} pages={headerPages} />
           </div>
           <div className="flex items-center gap-1">
-            <a href="/account/orders" className="p-2 text-gray-700 hover:text-green-600 transition-colors" aria-label="Мої замовлення">
-              <svg className="h-5 w-5 sm:h-6 sm:w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={1.5}>
-                <path strokeLinecap="round" strokeLinejoin="round" d="M15.75 6a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0zM4.501 20.118a7.5 7.5 0 0114.998 0A17.933 17.933 0 0112 21.75c-2.676 0-5.216-.584-7.499-1.632z" />
-              </svg>
-            </a>
+            <AccountMenu name={accountName} />
             <CartIcon />
           </div>
         </div>

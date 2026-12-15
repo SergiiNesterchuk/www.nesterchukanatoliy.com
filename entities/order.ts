@@ -16,6 +16,9 @@ export interface OrderCreate {
   utmTerm?: string;
   utmContent?: string;
   idempotencyKey: string;
+  userId?: string;
+  recipientName?: string;
+  recipientPhone?: string;
 }
 
 export interface OrderItemCreate {

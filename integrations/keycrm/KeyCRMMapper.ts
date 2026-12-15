@@ -14,6 +14,8 @@ interface LocalOrder {
   deliveryBranchRef: string | null;
   deliveryBranchName: string | null;
   comment: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
   total: number;
   paymentStatus: string;
   paymentPurpose: string | null;
@@ -52,6 +54,11 @@ function buildDeliveryComment(order: LocalOrder): string {
   // Delivery info
   const deliveryType = order.deliveryMethod === "nova_poshta_courier" ? "Адресна" : "Відділення/Поштомат";
   parts.push(`Доставка: Нова Пошта (${deliveryType})`);
+
+  if (order.recipientName || order.recipientPhone) {
+    const recipientPhone = order.recipientPhone ? normalizePhoneUA(order.recipientPhone) : "";
+    parts.push(`Отримувач (не покупець): ${[order.recipientName, recipientPhone].filter(Boolean).join(", ")}`);
+  }
 
   if (order.deliveryCity) parts.push(`Місто: ${order.deliveryCity}`);
 
@@ -111,10 +118,11 @@ export class KeyCRMMapper {
     // Build structured shipping for KeyCRM right panel
     // KeyCRM fields: shipping_address_city, shipping_receive_point, shipping_secondary_line,
     // recipient_full_name, recipient_phone, warehouse_ref
+    // Отримувач посилки: окремий (якщо покупець вказав) або сам покупець
     const shipping: KeyCRMOrderCreate["shipping"] = {
       shipping_address_city: order.deliveryCity || "",
-      recipient_full_name: buyerName,
-      recipient_phone: phone,
+      recipient_full_name: (order.recipientName || "").trim() || buyerName,
+      recipient_phone: order.recipientPhone ? normalizePhoneUA(order.recipientPhone) : phone,
     };
 
     // Receive point = warehouse/postomat description (shown in KeyCRM delivery panel)

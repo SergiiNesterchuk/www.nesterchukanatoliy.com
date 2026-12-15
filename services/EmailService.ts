@@ -146,6 +146,62 @@ export class EmailService {
     }
   }
 
+  /** «Товар знову в наявності» для підписки «Повідомити, коли з'явиться». */
+  static async sendBackInStock(to: string, product: { name: string; url: string; price: number; imageUrl: string | null }): Promise<boolean> {
+    if (!isValidEmail(to)) return false;
+    const resend = getResendClient();
+    if (!resend) {
+      logger.info("Back-in-stock email skipped: RESEND_API_KEY not configured");
+      return false;
+    }
+
+    const fromName = process.env.EMAIL_FROM_NAME || "Магазин Анатолія Нестерчука";
+    const fromEmail = process.env.EMAIL_FROM || "orders@nesterchukanatoliy.com";
+    const replyTo = process.env.EMAIL_REPLY_TO;
+    const price = formatPrice(product.price);
+
+    const html = `
+<div style="max-width:600px;margin:0 auto;font-family:Arial,sans-serif;color:#333">
+  <div style="background:#16a34a;padding:20px;text-align:center;border-radius:8px 8px 0 0">
+    <h1 style="color:#fff;margin:0;font-size:22px">Товар знову в наявності!</h1>
+  </div>
+  <div style="padding:24px;background:#fff;border:1px solid #e5e5e5;border-top:none;border-radius:0 0 8px 8px;text-align:center">
+    ${product.imageUrl ? `<img src="${product.imageUrl}" alt="" style="max-width:200px;border-radius:8px;margin-bottom:12px">` : ""}
+    <p style="font-size:16px"><strong>${product.name}</strong></p>
+    <p style="font-size:16px;margin:4px 0 16px">${price}</p>
+    <a href="${product.url}" style="display:inline-block;background:#16a34a;color:#fff;padding:12px 28px;border-radius:8px;text-decoration:none;font-weight:bold">Перейти до товару</a>
+    <p style="font-size:12px;color:#888;margin-top:20px">Ви просили повідомити, коли товар з'явиться. Це разовий лист.</p>
+  </div>
+</div>`;
+    const text = `Товар знову в наявності: ${product.name} — ${price}\n${product.url}`;
+
+    const result = await resend.emails.send({
+      from: `${fromName} <${fromEmail}>`,
+      to,
+      ...(replyTo ? { replyTo } : {}),
+      subject: `${product.name} — знову в наявності`,
+      html,
+      text,
+    }).catch((e: unknown) => ({ error: { message: e instanceof Error ? e.message : String(e) } }));
+
+    const error = (result as { error?: { message?: string } | null }).error;
+    await IntegrationLogRepository.create({
+      integration: "resend",
+      direction: "outbound",
+      method: "POST",
+      endpoint: "emails.send",
+      entityType: "stock_subscription",
+      entityId: product.url,
+      responseStatus: error ? 500 : 200,
+      errorMessage: error?.message?.substring(0, 500),
+    }).catch(() => {});
+    if (error) {
+      logger.error("Back-in-stock email failed", { error: error.message });
+      return false;
+    }
+    return true;
+  }
+
   static async sendTestEmail(to: string): Promise<{ success: boolean; error?: string }> {
     const resend = getResendClient();
     if (!resend) return { success: false, error: "RESEND_API_KEY not configured" };

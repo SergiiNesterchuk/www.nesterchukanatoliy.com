@@ -29,6 +29,9 @@ export class OrderRepository {
     utmCampaign?: string;
     utmTerm?: string;
     utmContent?: string;
+    userId?: string;
+    recipientName?: string;
+    recipientPhone?: string;
     items: Array<{
       productId: string;
       name: string;

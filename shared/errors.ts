@@ -58,3 +58,10 @@ export class FatalSyncError extends AppError {
     this.name = "FatalSyncError";
   }
 }
+
+export class UnauthorizedError extends AppError {
+  constructor(message = "Увійдіть в особистий кабінет") {
+    super(message, "UNAUTHORIZED", 401);
+    this.name = "UnauthorizedError";
+  }
+}

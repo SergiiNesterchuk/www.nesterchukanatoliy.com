@@ -15,6 +15,9 @@ interface OrderDetail {
   customerName: string;
   customerPhone: string;
   customerEmail: string | null;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
+  userId?: string | null;
   deliveryMethod: string;
   deliveryCity: string | null;
   deliveryAddress: string | null;
@@ -229,7 +232,10 @@ export default function AdminOrderDetailPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm">
           <div><span className="text-gray-500">Ім'я:</span> {order.customerName}</div>
           <div><span className="text-gray-500">Телефон:</span> {order.customerPhone}</div>
-          <div><span className="text-gray-500">Email:</span> {order.customerEmail || "—"}</div>
+          <div><span className="text-gray-500">Email:</span> {order.customerEmail || "—"}{order.userId && <span className="ml-2 text-xs bg-green-50 text-green-700 px-1.5 py-0.5 rounded">з кабінету</span>}</div>
+          {order.recipientName && (
+            <div className="md:col-span-2 bg-amber-50 rounded px-2 py-1"><span className="text-gray-500">Отримувач (не покупець):</span> {order.recipientName}, {order.recipientPhone}</div>
+          )}
           <div><span className="text-gray-500">Спосіб доставки:</span> {
             order.deliveryMethod === "nova_poshta_branch" ? "Нова Пошта (відділення)" :
             order.deliveryMethod === "nova_poshta_courier" ? "Нова Пошта (кур'єр)" : order.deliveryMethod

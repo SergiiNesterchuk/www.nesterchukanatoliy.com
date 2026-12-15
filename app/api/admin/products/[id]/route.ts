@@ -61,11 +61,19 @@ export const PUT = adminGuard(async (
       }
     }
 
+    const before = await prisma.product.findUnique({ where: { id }, select: { stockStatus: true } });
     const product = await prisma.product.update({
       where: { id },
       data: updateData,
       include: { category: true, images: true },
     });
+
+    // Товар повернувся в наявність — листи тим, хто просив повідомити (не блокує збереження)
+    if (before && before.stockStatus !== "in_stock" && product.stockStatus === "in_stock") {
+      import("@/services/StockNotifier")
+        .then(({ notifyBackInStock }) => notifyBackInStock(id))
+        .catch((e) => console.error("[Admin] Back-in-stock notify failed:", e instanceof Error ? e.message : e));
+    }
     return successResponse(product);
   } catch (error) {
     console.error("[Admin] Product update failed:", error instanceof Error ? error.message : error);

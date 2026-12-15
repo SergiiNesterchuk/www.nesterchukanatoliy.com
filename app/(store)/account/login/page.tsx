@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { Mail } from "lucide-react";
+import { safeCallbackUrl } from "@/shared/account-rules";
 
 export default function LoginPage() {
   const [email, setEmail] = useState("");
@@ -30,13 +31,18 @@ export default function LoginPage() {
     return "";
   });
 
-  const handleGoogle = () => signIn("google", { callbackUrl: "/account/orders" });
+  // Куди повернути після входу (напр. назад до товару після «В обране»)
+  const [callbackUrl] = useState(() =>
+    typeof window !== "undefined" ? safeCallbackUrl(new URLSearchParams(window.location.search).get("callbackUrl")) : "/account/orders"
+  );
+
+  const handleGoogle = () => signIn("google", { callbackUrl });
 
   const handleEmail = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email) return;
     setLoading(true);
-    await signIn("resend", { email, callbackUrl: "/account/orders", redirect: false });
+    await signIn("resend", { email, callbackUrl, redirect: false });
     setEmailSent(true);
     setLoading(false);
   };
@@ -54,7 +60,7 @@ export default function LoginPage() {
   return (
     <div className="max-w-md mx-auto px-4 py-16">
       <h1 className="text-2xl font-bold text-gray-900 text-center mb-2">Особистий кабінет</h1>
-      <p className="text-gray-500 text-center mb-8">Увійдіть, щоб переглядати свої замовлення</p>
+      <p className="text-gray-500 text-center mb-8">Замовлення, збережені адреси, обране — в одному місці</p>
 
       {authError && (
         <div className="mb-4 bg-yellow-50 border border-yellow-200 rounded-lg p-3 text-sm text-yellow-700 text-center">

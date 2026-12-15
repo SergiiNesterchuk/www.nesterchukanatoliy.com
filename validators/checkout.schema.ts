@@ -27,6 +27,17 @@ export const checkoutSchema = z.object({
   utmContent: z.string().max(200).optional(),
   idempotencyKey: z.string().min(1).max(100),
   agreedToTerms: z.boolean().optional().default(true),
+  // Окремий отримувач (якщо посилку забирає не покупець)
+  recipientName: z.string().trim().min(2, "Вкажіть ім'я та прізвище отримувача").max(100).optional(),
+  recipientPhone: phoneSchema.optional(),
+  // Особистий кабінет: зберегти адресу доставки
+  saveAddress: z.boolean().optional(),
+  deliveryCityRef: z.string().max(100).optional(),
+  deliveryCityShort: z.string().max(200).optional(),
+  deliveryCityArea: z.string().max(200).optional(),
+}).refine((d) => !d.recipientName === !d.recipientPhone, {
+  message: "Вкажіть ім'я та телефон отримувача",
+  path: ["recipientPhone"],
 });
 
 export type CheckoutInput = z.infer<typeof checkoutSchema>;

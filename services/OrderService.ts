@@ -93,6 +93,9 @@ export class OrderService {
       utmCampaign: input.utmCampaign,
       utmTerm: input.utmTerm,
       utmContent: input.utmContent,
+      userId: input.userId,
+      recipientName: input.recipientName,
+      recipientPhone: input.recipientPhone,
       items: orderItems,
     });
 

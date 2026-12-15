@@ -15,8 +15,15 @@ model User {
   email         String    @unique
   emailVerified DateTime?
   image         String?
+  // Профіль покупця (особистий кабінет)
+  firstName     String?
+  lastName      String?
+  phone         String?   // +380XXXXXXXXX
   accounts      Account[]
   sessions      Session[]
+  addresses     Address[]
+  favorites     Favorite[]
+  stockSubscriptions StockSubscription[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -94,6 +101,8 @@ model Product {
   images           ProductImage[]
   orderItems       OrderItem[]
   reviews          ProductReview[]
+  favorites        Favorite[]
+  stockSubscriptions StockSubscription[]
   createdAt        DateTime       @default(now())
   updatedAt        DateTime       @updatedAt
 
@@ -164,7 +173,10 @@ model Order {
   accessTokenHash    String?      @unique
   accessTokenExpiresAt DateTime?
   customerId         String?
-  userId             String?
+  userId             String?      // акаунт покупця (особистий кабінет)
+  accountUnlinkedAt  DateTime?    // акаунт видалено — замовлення лишається, але більше не показується в кабінеті
+  recipientName      String?      // окремий отримувач (якщо не покупець)
+  recipientPhone     String?
   customer           Customer?    @relation(fields: [customerId], references: [id])
   trackingNumber     String?
   deliveryStatus     String?
@@ -185,6 +197,8 @@ model Order {
   @@index([createdAt])
   @@index([customerId])
   @@index([customerPhone])
+  @@index([userId])
+  @@index([customerEmail])
 }
 
 model OrderItem {
@@ -424,4 +438,58 @@ model ReviewReply {
 
   @@index([reviewId, status])
   @@index([status])
+}
+
+// ==================== Особистий кабінет ====================
+
+/// Збережена адреса доставки Нової Пошти
+model Address {
+  id                 String   @id @default(cuid())
+  userId             String
+  user               User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  label              String?  // «Дім», «Батьки»
+  recipientFirstName String
+  recipientLastName  String
+  recipientPhone     String   // +380XXXXXXXXX
+  deliveryMethod     String   // nova_poshta_branch, nova_poshta_courier
+  cityRef            String   // DeliveryCity ref Нової Пошти
+  cityName           String   // як Order.deliveryCity
+  cityShort          String?
+  cityArea           String?
+  warehouseRef       String?
+  warehouseName      String?
+  courierAddress     String?
+  isDefault          Boolean  @default(false)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  @@index([userId])
+}
+
+model Favorite {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  productId String
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@unique([userId, productId])
+  @@index([userId])
+}
+
+/// «Повідомити, коли з'явиться»: один лист на одне повернення в наявність
+model StockSubscription {
+  id         String    @id @default(cuid())
+  productId  String
+  product    Product   @relation(fields: [productId], references: [id], onDelete: Cascade)
+  email      String
+  userId     String?
+  user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+  notifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([productId, email])
+  @@index([productId, notifiedAt])
+  @@index([userId])
 }

@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
+import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useCartStore } from "@/hooks/useCart";
@@ -9,6 +10,9 @@ import { extractPhoneDigitsUA, formatPhoneDigitsUA } from "@/shared/phone";
 import { DELIVERY_METHODS, COD_PREPAYMENT_AMOUNT, MIN_ORDER_AMOUNT, MAX_CART_QUANTITY } from "@/shared/constants";
 import { Spinner } from "@/components/ui/Spinner";
 import { MapPin, Search } from "lucide-react";
+import { joinFullName } from "@/shared/account-rules";
+import { normalizePhoneUA } from "@/shared/phone";
+import type { SavedAddress } from "@/components/account/AddressBook";
 
 interface Settlement {
   Ref: string;
@@ -143,6 +147,78 @@ export function CheckoutForm() {
   const [courierAddress, setCourierAddress] = useState("");
   const [npError, setNpError] = useState("");
 
+  // Особистий кабінет: профіль, збережені адреси, окремий отримувач
+  const [account, setAccount] = useState<{ email: string; addresses: SavedAddress[] } | null>(null);
+  const [selectedAddressId, setSelectedAddressId] = useState("new");
+  // Відділення збереженої адреси: перевіряється, щойно завантажиться список відділень міста
+  const pendingWarehouseRef = useRef<string | null>(null);
+  const [saveAddress, setSaveAddress] = useState(false);
+  const [hasRecipient, setHasRecipient] = useState(false);
+  const [recipientName, setRecipientName] = useState("");
+  const [recipientPhone, setRecipientPhone] = useState(""); // 9 digits after +380
+
+  /** Підставити збережену адресу; buyer — контакти покупця, щоб зрозуміти, чи отримувач інша людина. */
+  const applyAddress = useCallback((a: SavedAddress, buyer: { name: string; phone: string }) => {
+    setSelectedAddressId(a.id);
+    setDeliveryMethod(a.deliveryMethod);
+    const city: Settlement = {
+      Ref: a.cityRef, Description: a.cityName, MainDescription: a.cityShort || a.cityName,
+      AreaDescription: a.cityArea || "", RegionsDescription: "", SettlementTypeDescription: "",
+      DeliveryCity: a.cityRef, Present: a.cityName,
+    };
+    setSelectedCity(city);
+    setCityQuery(city.MainDescription);
+    setShowCityDropdown(false);
+    setWarehouseFilter("all");
+    setSelectedWarehouse(null);
+    setWarehouseQuery(a.deliveryMethod === "nova_poshta_branch" ? a.warehouseName || "" : "");
+    setWarehouses([]);
+    pendingWarehouseRef.current = a.deliveryMethod === "nova_poshta_branch" ? a.warehouseRef : null;
+    setCourierAddress(a.courierAddress || "");
+    setErrors((p) => ({ ...p, city: "", warehouse: "", courierAddress: "" }));
+
+    const name = joinFullName(a.recipientFirstName, a.recipientLastName);
+    const phone = extractPhoneDigitsUA(a.recipientPhone).slice(0, 9);
+    if (!buyer.name.trim() && !buyer.phone) {
+      // Покупець ще не вказаний — отримувач з адреси і є покупцем
+      setCustomerName(name);
+      setCustomerPhone(phone);
+      setHasRecipient(false);
+    } else if (name !== buyer.name.trim() || phone !== buyer.phone) {
+      setHasRecipient(true);
+      setRecipientName(name);
+      setRecipientPhone(phone);
+    } else {
+      setHasRecipient(false);
+    }
+  }, []);
+
+  // Покупець увійшов — підставити профіль і основну адресу
+  useEffect(() => {
+    fetch("/api/account/profile")
+      .then((r) => r.json())
+      .then((d) => {
+        if (!d.success) return;
+        const profile = d.data as { email: string; firstName: string; lastName: string; phone: string | null; addresses: SavedAddress[] };
+        setAccount({ email: profile.email, addresses: profile.addresses });
+        setSaveAddress(profile.addresses.length === 0);
+        const name = joinFullName(profile.firstName, profile.lastName);
+        const phone = profile.phone ? extractPhoneDigitsUA(profile.phone).slice(0, 9) : "";
+        setCustomerName((v) => v || name);
+        setCustomerPhone((v) => v || phone);
+        setCustomerEmail((v) => v || profile.email);
+        const preferred = profile.addresses.find((a) => a.isDefault) || profile.addresses[0];
+        if (preferred) applyAddress(preferred, { name, phone });
+      })
+      .catch(() => {});
+  }, [applyAddress]);
+
+  /** Покупець змінює адресу вручну — це вже нова адреса. */
+  const markNewAddress = () => {
+    setSelectedAddressId("new");
+    pendingWarehouseRef.current = null;
+  };
+
   // Debounced city search
   useEffect(() => {
     if (!cityQuery || cityQuery.length < 2 || selectedCity) return;
@@ -180,7 +256,21 @@ export function CheckoutForm() {
       const res = await fetch(`/api/novaposhta/warehouses?cityRef=${encodeURIComponent(ref)}&type=${type}`);
       const data = await res.json();
       if (data.success) {
-        setWarehouses(data.data || []);
+        const list: Warehouse[] = data.data || [];
+        setWarehouses(list);
+        // Збережене відділення: перевірити, що Нова Пошта його досі має
+        const savedRef = pendingWarehouseRef.current;
+        if (savedRef) {
+          pendingWarehouseRef.current = null;
+          const found = list.find((w) => w.Ref === savedRef);
+          if (found) {
+            setSelectedWarehouse(found);
+            setWarehouseQuery(found.Description);
+          } else {
+            setWarehouseQuery("");
+            setErrors((p) => ({ ...p, warehouse: "Відділення зі збереженої адреси більше не працює — оберіть інше" }));
+          }
+        }
       } else if (data.error?.message) {
         setNpError(data.error.message);
         setWarehouses([]);
@@ -204,6 +294,7 @@ export function CheckoutForm() {
   }, [selectedCity, warehouseFilter, loadWarehouses]);
 
   const selectCity = (s: Settlement) => {
+    markNewAddress();
     setSelectedCity(s);
     // Show only city name in input (not full "м. Київ, Київська обл.")
     setCityQuery(s.MainDescription || s.Description);
@@ -237,6 +328,7 @@ export function CheckoutForm() {
   };
 
   const selectWarehouse = (w: Warehouse) => {
+    markNewAddress();
     setSelectedWarehouse(w);
     setWarehouseQuery(w.Description);
     setShowWarehouseDropdown(false);
@@ -270,6 +362,10 @@ export function CheckoutForm() {
     if (!selectedCity) e.city = "Оберіть місто";
     if (deliveryMethod === "nova_poshta_branch" && !selectedWarehouse) e.warehouse = "Оберіть відділення";
     if (deliveryMethod === "nova_poshta_courier" && !courierAddress.trim()) e.courierAddress = "Вкажіть адресу";
+    if (hasRecipient) {
+      if (recipientName.trim().length < 2) e.recipientName = "Вкажіть ім'я та прізвище отримувача";
+      if (recipientPhone.length !== 9) e.recipientPhone = "Номер отримувача має містити 9 цифр після +380";
+    }
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -294,6 +390,12 @@ export function CheckoutForm() {
           deliveryBranchName: selectedWarehouse?.Description || undefined,
           deliveryAddress: deliveryMethod === "nova_poshta_courier" ? courierAddress : undefined,
           comment: comment.trim() || undefined,
+          recipientName: hasRecipient ? recipientName.trim() : undefined,
+          recipientPhone: hasRecipient ? `+380${recipientPhone}` : undefined,
+          saveAddress: !!account && selectedAddressId === "new" && saveAddress,
+          deliveryCityRef: selectedCity ? selectedCity.DeliveryCity || selectedCity.Ref : undefined,
+          deliveryCityShort: selectedCity?.MainDescription || undefined,
+          deliveryCityArea: selectedCity?.AreaDescription || undefined,
           paymentMethod: selectedPaymentMethod || "card_online",
           items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
           idempotencyKey,
@@ -444,15 +546,68 @@ export function CheckoutForm() {
           </div>
           <Input id="customerEmail" label="Email" type="email" value={customerEmail} onChange={(e) => setCustomerEmail(e.target.value)} placeholder="email@example.com" className="md:col-span-2" />
         </div>
+        {!account && (
+          <p className="mt-3 text-xs text-gray-500">
+            <Link href="/account/login?callbackUrl=%2Fcheckout" className="text-green-600 hover:underline">Увійдіть</Link>, щоб дані й адреси підставлялись автоматично.
+          </p>
+        )}
+        <label className="mt-4 flex items-center gap-2 text-sm cursor-pointer">
+          <input type="checkbox" checked={hasRecipient} onChange={(e) => { setHasRecipient(e.target.checked); setErrors((p) => ({ ...p, recipientName: "", recipientPhone: "" })); }} className="rounded text-green-600" />
+          Отримувач — інша людина
+        </label>
+        {hasRecipient && (
+          <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-4">
+            <Input id="recipientName" label="Ім'я та прізвище отримувача *" value={recipientName} onChange={(e) => { setRecipientName(e.target.value); setErrors((p) => ({ ...p, recipientName: "" })); }} error={errors.recipientName} placeholder="Ім'я Прізвище" />
+            <div className="w-full">
+              <label htmlFor="recipientPhone" className="block text-sm font-medium text-gray-700 mb-1">Телефон отримувача *</label>
+              <div className={`flex items-center rounded-lg border text-sm transition-colors focus-within:ring-2 ${errors.recipientPhone ? "border-red-300 focus-within:border-red-500 focus-within:ring-red-200" : "border-gray-300 focus-within:border-green-500 focus-within:ring-green-200"}`}>
+                <span className="pl-3 pr-1 text-gray-700 select-none">+380</span>
+                <input
+                  id="recipientPhone"
+                  type="tel"
+                  inputMode="numeric"
+                  value={formatPhoneDigitsUA(recipientPhone)}
+                  onChange={(e) => { setRecipientPhone(extractPhoneDigitsUA(e.target.value).slice(0, 9)); setErrors((p) => ({ ...p, recipientPhone: "" })); }}
+                  placeholder="XX XXX XX XX"
+                  className="w-full rounded-r-lg bg-transparent py-2 pr-3 focus:outline-none"
+                />
+              </div>
+              {errors.recipientPhone && <p className="mt-1 text-xs text-red-600">{errors.recipientPhone}</p>}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* 2. Delivery */}
       <section>
         <h2 className="text-lg font-semibold mb-4">2. Доставка</h2>
+        {account && account.addresses.length > 0 && (
+          <div className="mb-5 space-y-2">
+            <p className="text-sm font-medium text-gray-700">Збережені адреси</p>
+            {account.addresses.map((a) => (
+              <label key={a.id} className={`flex items-start gap-3 p-3 rounded-lg border cursor-pointer transition-colors ${selectedAddressId === a.id ? "border-green-500 bg-green-50" : "border-gray-200 hover:border-gray-300"}`}>
+                <input type="radio" name="savedAddress" checked={selectedAddressId === a.id}
+                  onChange={() => applyAddress(a, { name: customerName, phone: customerPhone })} className="mt-0.5 text-green-600" />
+                <span className="text-sm">
+                  <span className="font-medium">{a.label || joinFullName(a.recipientFirstName, a.recipientLastName)}</span>
+                  {a.isDefault && <span className="ml-2 text-xs text-green-700">основна</span>}
+                  <span className="block text-gray-500 text-xs">
+                    {a.cityShort || a.cityName}, {a.deliveryMethod === "nova_poshta_branch" ? a.warehouseName : a.courierAddress}
+                    {a.label ? ` · ${joinFullName(a.recipientFirstName, a.recipientLastName)}, ${normalizePhoneUA(a.recipientPhone)}` : ""}
+                  </span>
+                </span>
+              </label>
+            ))}
+            <label className={`flex items-center gap-3 p-3 rounded-lg border cursor-pointer ${selectedAddressId === "new" ? "border-green-500 bg-green-50" : "border-gray-200 hover:border-gray-300"}`}>
+              <input type="radio" name="savedAddress" checked={selectedAddressId === "new"} onChange={markNewAddress} className="text-green-600" />
+              <span className="text-sm">Інша адреса</span>
+            </label>
+          </div>
+        )}
         <div className="space-y-2 mb-4">
           {Object.entries(DELIVERY_METHODS).map(([key, label]) => (
             <label key={key} className="flex items-center gap-3 cursor-pointer">
-              <input type="radio" name="dm" value={key} checked={deliveryMethod === key} onChange={(e) => setDeliveryMethod(e.target.value)} className="text-green-600" />
+              <input type="radio" name="dm" value={key} checked={deliveryMethod === key} onChange={(e) => { markNewAddress(); setDeliveryMethod(e.target.value); }} className="text-green-600" />
               <span className="text-sm">{label}</span>
             </label>
           ))}
@@ -476,7 +631,7 @@ export function CheckoutForm() {
           <div className="relative">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-400" />
             <input type="text" value={cityQuery}
-              onChange={(e) => { setCityQuery(e.target.value); setSelectedCity(null); setSelectedWarehouse(null); setErrors((p) => ({ ...p, city: "" })); }}
+              onChange={(e) => { markNewAddress(); setCityQuery(e.target.value); setSelectedCity(null); setSelectedWarehouse(null); setErrors((p) => ({ ...p, city: "" })); }}
               onFocus={() => settlements.length > 0 && setShowCityDropdown(true)}
               placeholder="Пошук міста або села..."
               className={`w-full pl-10 pr-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-green-200 ${errors.city ? "border-red-300" : "border-gray-300"}`} />
@@ -510,7 +665,7 @@ export function CheckoutForm() {
               ))}
             </div>
             <input type="text" value={warehouseQuery}
-              onChange={(e) => { setWarehouseQuery(e.target.value); setSelectedWarehouse(null); setShowWarehouseDropdown(true); setErrors((p) => ({ ...p, warehouse: "" })); }}
+              onChange={(e) => { markNewAddress(); setWarehouseQuery(e.target.value); setSelectedWarehouse(null); setShowWarehouseDropdown(true); setErrors((p) => ({ ...p, warehouse: "" })); }}
               onFocus={() => setShowWarehouseDropdown(true)}
               placeholder={warehouseLoading ? "Завантаження..." : "Пошук відділення..."}
               className={`w-full px-3 py-2 rounded-lg border text-sm focus:outline-none focus:ring-2 focus:ring-green-200 ${errors.warehouse ? "border-red-300" : "border-gray-300"}`} />
@@ -526,7 +681,14 @@ export function CheckoutForm() {
         )}
 
         {selectedCity && deliveryMethod === "nova_poshta_courier" && (
-          <Input id="courierAddress" label="Адреса *" value={courierAddress} onChange={(e) => { setCourierAddress(e.target.value); setErrors((p) => ({ ...p, courierAddress: "" })); }} error={errors.courierAddress} placeholder="вул. Симона Петлюри, 16" />
+          <Input id="courierAddress" label="Адреса *" value={courierAddress} onChange={(e) => { markNewAddress(); setCourierAddress(e.target.value); setErrors((p) => ({ ...p, courierAddress: "" })); }} error={errors.courierAddress} placeholder="вул. Симона Петлюри, 16" />
+        )}
+
+        {account && selectedAddressId === "new" && (
+          <label className="mt-4 flex items-center gap-2 text-sm cursor-pointer">
+            <input type="checkbox" checked={saveAddress} onChange={(e) => setSaveAddress(e.target.checked)} className="rounded text-green-600" />
+            Зберегти цю адресу в особистому кабінеті
+          </label>
         )}
       </section>
 

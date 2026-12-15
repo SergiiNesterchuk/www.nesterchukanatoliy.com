@@ -617,10 +617,11 @@ async function fetchKeycrmOrder(keycrmOrderId: string): Promise<Record<string, u
  * Оновити дані замовлення з KeyCRM і записати в історію «було → стало» (лише для адмінки).
  * Порожні значення з KeyCRM ігноруються — нічого не затираємо.
  */
-function syncCustomerData(
+export function syncCustomerData(
   data: Record<string, unknown>,
   order: {
     id: string; orderNumber: string; customerPhone: string; customerName: string;
+    recipientName?: string | null; recipientPhone?: string | null;
     deliveryCity: string | null; deliveryBranchName: string | null;
   },
   updateData: Record<string, unknown>,
@@ -633,18 +634,24 @@ function syncCustomerData(
 
   const changes: Array<{ field: string; label: string; from: string; to: string }> = [];
 
+  // Отримувач у KeyCRM — це окремий отримувач замовлення, якщо він є, інакше покупець
+  const phoneField = order.recipientPhone ? "recipientPhone" : "customerPhone";
+  const currentPhone = order.recipientPhone || order.customerPhone;
+  const nameField = order.recipientName ? "recipientName" : "customerName";
+  const currentName = order.recipientName || order.customerName;
+
   // Телефон: порівнюємо в одному форматі (+380XXXXXXXXX), некоректний номер з KeyCRM не приймаємо
   const keycrmPhone = str(shipping.recipient_phone);
   if (keycrmPhone && isValidPhoneUA(keycrmPhone)) {
     const normalized = normalizePhoneUA(keycrmPhone);
-    if (normalized !== normalizePhoneUA(order.customerPhone)) {
-      changes.push({ field: "customerPhone", label: "телефон", from: order.customerPhone, to: normalized });
+    if (normalized !== normalizePhoneUA(currentPhone)) {
+      changes.push({ field: phoneField, label: order.recipientPhone ? "телефон отримувача" : "телефон", from: currentPhone, to: normalized });
     }
   }
 
   const keycrmName = str(shipping.recipient_full_name);
-  if (keycrmName && keycrmName !== order.customerName.trim()) {
-    changes.push({ field: "customerName", label: "ім'я отримувача", from: order.customerName, to: keycrmName });
+  if (keycrmName && keycrmName !== currentName.trim()) {
+    changes.push({ field: nameField, label: "ім'я отримувача", from: currentName, to: keycrmName });
   }
 
   const keycrmCity = str(shipping.shipping_address_city) || str(addressPayload.city_desc);
