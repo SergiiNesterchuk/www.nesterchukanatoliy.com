@@ -84,10 +84,6 @@ function buildDeliveryComment(order: LocalOrder): string {
     if (remainUAH > 0) parts.push(`Решта при отриманні: ${remainUAH} грн`);
   }
 
-  if (order.comment?.trim()) {
-    parts.push(`Коментар клієнта: ${order.comment.trim()}`);
-  }
-
   return parts.join("\n");
 }
 

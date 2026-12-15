@@ -28,3 +28,13 @@ test("оплата пройшла, але колбек ще не дійшов �
   // Колбек важливіший за підказку з повернення
   assert.equal(checkoutResultState({ ...card, paymentStatus: "paid" }, "failed"), "paid");
 });
+
+test("K-5595: покупець натиснув «Скасувати» у WayForPay — повернення без статусу → одразу «не оплачено»", () => {
+  const card = { paymentMethod: "card_wayforpay", paymentPurpose: "full_payment" };
+  assert.equal(returnHintFromWayForPay(null, true), "failed");
+  assert.equal(checkoutResultState({ ...card, paymentStatus: "pending" }, returnHintFromWayForPay(null, true)), "unpaid");
+  // GET-повернення (без тіла) нічого не каже — чекаємо колбек
+  assert.equal(returnHintFromWayForPay(null, false), null);
+  // успішна оплата повертається з Approved — «перевіряємо», а не «не оплачено»
+  assert.equal(returnHintFromWayForPay("Approved", false), "approved");
+});

@@ -147,6 +147,15 @@ export default async function AccountOrderDetailPage({
           {order.deliveryMethod === "nova_poshta_courier" && order.deliveryAddress && (
             <div><span className="text-gray-500">Адреса:</span> {order.deliveryAddress}</div>
           )}
+          {trackingNumber && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-gray-500">ТТН:</span>
+              {/^\d{14}$/.test(trackingNumber)
+                ? <a href={`https://novaposhta.ua/tracking/?cargo_number=${trackingNumber}`} target="_blank" rel="noopener noreferrer" className="font-mono text-blue-700 hover:underline">{trackingNumber}</a>
+                : <span className="font-mono">{trackingNumber}</span>}
+              <CopyButton text={trackingNumber} />
+            </div>
+          )}
         </div>
       </div>
 

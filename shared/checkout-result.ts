@@ -15,9 +15,13 @@ export type CheckoutResultState =
 
 export type ReturnHint = "approved" | "failed" | null;
 
-/** transactionStatus із повернення WayForPay → підказка для сторінки результату. */
-export function returnHintFromWayForPay(transactionStatus: string | null | undefined): ReturnHint {
-  if (!transactionStatus) return null;
+/**
+ * transactionStatus із повернення WayForPay → підказка для сторінки результату.
+ * cameBackWithoutStatus — WayForPay повернув покупця POST-запитом без статусу транзакції:
+ * так буває, коли покупець натиснув «Скасувати» (успішна оплата повертається з «Approved»).
+ */
+export function returnHintFromWayForPay(transactionStatus: string | null | undefined, cameBackWithoutStatus = false): ReturnHint {
+  if (!transactionStatus) return cameBackWithoutStatus ? "failed" : null;
   if (transactionStatus === "Approved") return "approved";
   if (["Declined", "Expired", "Voided", "Refunded", "RefundInProcessing"].includes(transactionStatus)) return "failed";
   return null;

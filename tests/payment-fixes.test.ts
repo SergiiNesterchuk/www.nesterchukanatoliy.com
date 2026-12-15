@@ -79,3 +79,15 @@ test("Telegram: повтор після мережевого збою, без п
     delete process.env.TELEGRAM_ALERT_BOT_TOKEN; delete process.env.TELEGRAM_ALERT_CHAT_ID;
   }
 });
+
+test("KeyCRM: коментар клієнта не дублюється в коментарі менеджера (він у buyer_comment)", () => {
+  const payload = KeyCRMMapper.mapOrderToKeycrm(order, 1);
+  assert.equal(payload.buyer_comment, "Тестування");
+  assert.ok(!payload.manager_comment?.includes("Тестування"));
+});
+
+test("Viber для клієнтів у форматі 093-000-3008", async () => {
+  const { formatPhoneDisplay } = await import("@/shared/viber");
+  assert.equal(formatPhoneDisplay("0930003008"), "093-000-3008");
+  assert.equal(formatPhoneDisplay("+380930003008"), "093-000-3008");
+});

@@ -37,7 +37,7 @@ export function formatPhoneDisplay(phone: string): string {
   // If starts with 380, show without country code
   const local = clean.startsWith("380") ? `0${clean.substring(3)}` : clean;
   if (local.length === 10) {
-    return `${local.substring(0, 3)}-${local.substring(3, 6)}-${local.substring(6, 8)}-${local.substring(8)}`;
+    return `${local.substring(0, 3)}-${local.substring(3, 6)}-${local.substring(6)}`;
   }
   return phone; // return as-is if can't format
 }
