@@ -24,6 +24,7 @@ model User {
   addresses     Address[]
   favorites     Favorite[]
   stockSubscriptions StockSubscription[]
+  gardenPlans   GardenPlan[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -495,4 +496,26 @@ model StockSubscription {
   @@unique([productId, email])
   @@index([productId, notifiedAt])
   @@index([userId])
+}
+
+// ==================== Захист саду ====================
+
+/// План обробок саду на сезон (конструктор «Підібрати захист для мого саду»).
+/// Без входу план живе в браузері; при оформленні замовлення або вході переноситься сюди.
+model GardenPlan {
+  id                String    @id @default(cuid())
+  userId            String?
+  user              User?     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  orderId           String?   // замовлення, з яким план прийшов (покупець без входу)
+  email             String?   // щоб прив'язати план до акаунта після входу
+  season            Int       // рік сезону
+  plants            Json      // [{ culture, size?, count }]
+  includePreHarvest Boolean   @default(true)
+  reminders         Json?     // місце для нагадувань (Telegram/Viber/email) — етап календаря
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@index([userId, season])
+  @@index([orderId])
+  @@index([email])
 }

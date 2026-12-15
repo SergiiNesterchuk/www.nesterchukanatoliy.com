@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { signOut } from "next-auth/react";
-import { Package, User, MapPin, Heart, LogOut } from "lucide-react";
+import { Package, User, MapPin, Heart, LogOut, Sprout } from "lucide-react";
 import { cn } from "@/shared/cn";
 
 export const ACCOUNT_LINKS = [
@@ -11,6 +11,7 @@ export const ACCOUNT_LINKS = [
   { href: "/account/profile", label: "Профіль", icon: User },
   { href: "/account/addresses", label: "Адреси доставки", icon: MapPin },
   { href: "/account/favorites", label: "Обране", icon: Heart },
+  { href: "/account/garden", label: "Мій сад", icon: Sprout },
 ];
 
 export function AccountNav() {

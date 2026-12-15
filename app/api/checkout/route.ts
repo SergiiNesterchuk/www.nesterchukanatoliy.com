@@ -9,6 +9,7 @@ import { ValidationError } from "@/shared/errors";
 import { getAccountUser } from "@/shared/account";
 import { AccountService } from "@/services/AccountService";
 import { orderToken } from "@/shared/order-token";
+import { GardenService } from "@/services/GardenService";
 
 export async function POST(request: NextRequest) {
   try {
@@ -39,6 +40,11 @@ export async function POST(request: NextRequest) {
     // Покупець увійшов у кабінет — замовлення прив'язується до акаунта
     const accountUser = await getAccountUser().catch(() => null);
 
+    // «Захист саду»: −5%, якщо весь сезон одним замовленням (вимогу рахує сервер)
+    const seasonDiscountRequired = validated.gardenPlan && validated.gardenSeasonOrder
+      ? await GardenService.seasonRequirement(validated.gardenPlan).catch(() => undefined)
+      : undefined;
+
     // For COD: set prepayment fields before order creation
     const order = await OrderService.createOrder({
       customerName: validated.customerName,
@@ -47,6 +53,7 @@ export async function POST(request: NextRequest) {
       userId: accountUser?.id,
       recipientName: validated.recipientName,
       recipientPhone: validated.recipientPhone,
+      seasonDiscountRequired,
       deliveryMethod: validated.deliveryMethod,
       deliveryCity: validated.deliveryCity,
       deliveryAddress: validated.deliveryAddress,
@@ -64,6 +71,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (accountUser) await AccountService.rememberCheckoutDetails(accountUser.id, validated);
+    if (validated.gardenPlan) await GardenService.saveFromOrder(validated.gardenPlan, order, accountUser?.id);
 
     if (isCod) {
       // COD with prepayment 200 UAH

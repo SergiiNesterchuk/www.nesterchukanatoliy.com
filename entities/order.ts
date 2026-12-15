@@ -19,6 +19,8 @@ export interface OrderCreate {
   userId?: string;
   recipientName?: string;
   recipientPhone?: string;
+  /** «Захист саду»: пакетики сезону (артикул → кількість), на які діє −5%, якщо їх усі замовлено. */
+  seasonDiscountRequired?: Record<string, number>;
 }
 
 export interface OrderItemCreate {

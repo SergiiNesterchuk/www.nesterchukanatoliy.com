@@ -53,7 +53,7 @@ export default async function CulturePage({ params }: { params: Promise<{ cultur
         )}
       </section>
 
-      <Link href="/zakhyst-sadu/pidbir" className="flex items-center justify-center gap-2 rounded-xl bg-green-600 text-white font-semibold px-6 py-4 hover:bg-green-700">
+      <Link href={`/zakhyst-sadu/pidbir?culture=${c.slug}`} className="flex items-center justify-center gap-2 rounded-xl bg-green-600 text-white font-semibold px-6 py-4 hover:bg-green-700">
         <ListChecks className="h-5 w-5" /> Підібрати захист для мого саду
       </Link>
     </div>

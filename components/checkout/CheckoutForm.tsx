@@ -14,6 +14,9 @@ import { MapPin, Search } from "lucide-react";
 import { joinFullName } from "@/shared/account-rules";
 import { normalizePhoneUA } from "@/shared/phone";
 import type { SavedAddress } from "@/components/account/AddressBook";
+import { clearSeasonOrder, readSeasonOrder, readStoredPlan, type SeasonOrder, type StoredPlan } from "@/shared/garden/planner-state";
+import { seasonDiscountPrices } from "@/shared/garden/bundle";
+import { PREPS } from "@/shared/garden/data";
 
 interface Settlement {
   Ref: string;
@@ -75,6 +78,18 @@ export function CheckoutForm() {
   // Сервер (OrderService) усе одно відхилить товар, якого немає.
   const stockNotice = useCartStockSync();
   const unavailable = items.filter((i) => i.stockStatus !== "in_stock");
+
+  // «Захист саду»: план із браузера й «весь сезон одним замовленням» (−5% на пакетики; остаточно рахує сервер)
+  const [garden, setGarden] = useState<{ plan: StoredPlan | null; season: SeasonOrder | null }>({ plan: null, season: null });
+  useEffect(() => {
+    // Читання localStorage лише в браузері, після гідратації
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setGarden({ plan: readStoredPlan(), season: readSeasonOrder() });
+  }, []);
+  const gardenSkus = new Set(Object.values(PREPS).map((p) => p.sku));
+  const hasGardenItems = items.some((i) => gardenSkus.has(i.sku) || i.sku.startsWith("TEST-SYN-"));
+  const seasonPrices = garden.season ? seasonDiscountPrices(items, garden.season.required) : null;
+  const seasonDiscount = seasonPrices ? items.reduce((s, i) => s + (seasonPrices[i.sku] !== undefined ? (i.price - seasonPrices[i.sku]) * i.quantity : 0), 0) : 0;
 
   const maxQtyFor = (item: { maxQuantity: number | null }) => item.maxQuantity ?? MAX_CART_QUANTITY;
 
@@ -384,6 +399,8 @@ export function CheckoutForm() {
           deliveryCityRef: selectedCity ? selectedCity.DeliveryCity || selectedCity.Ref : undefined,
           deliveryCityShort: selectedCity?.MainDescription || undefined,
           deliveryCityArea: selectedCity?.AreaDescription || undefined,
+          gardenPlan: hasGardenItems ? (garden.season?.plan || garden.plan || undefined) : undefined,
+          gardenSeasonOrder: hasGardenItems && !!seasonPrices,
           paymentMethod: selectedPaymentMethod || "card_online",
           items: items.map((i) => ({ productId: i.productId, quantity: i.quantity })),
           idempotencyKey,
@@ -395,6 +412,7 @@ export function CheckoutForm() {
       if (!data.success) { setGeneralError(data.error?.message || "Помилка"); return; }
 
       clearCart();
+      clearSeasonOrder();
 
       // Save order to localStorage for "recent orders" feature
       try {
@@ -503,8 +521,13 @@ export function CheckoutForm() {
               </div>
             );
           })}
+          {seasonDiscount > 0 && (
+            <div className="flex justify-between text-sm text-green-700">
+              <span>Знижка «весь сезон одним замовленням» −5%</span><span>−{formatPrice(seasonDiscount)}</span>
+            </div>
+          )}
           <div className="border-t pt-3 flex justify-between font-semibold">
-            <span>Разом</span><span>{formatPrice(totalPrice())}</span>
+            <span>Разом</span><span>{formatPrice(totalPrice() - seasonDiscount)}</span>
           </div>
           {(stockNotice || errors.items) && (
             <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">

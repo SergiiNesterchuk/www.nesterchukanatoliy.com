@@ -13,6 +13,7 @@ import { MIN_ORDER_AMOUNT } from "@/shared/constants";
 import { amountToPay, canPayOrder } from "@/shared/account-rules";
 import { orderToken } from "@/shared/order-token";
 import { decideFailedCallback } from "@/shared/payment-callback-rules";
+import { seasonDiscountPrices } from "@/shared/garden/bundle";
 import { isOrderable, unavailableMessage } from "@/shared/stock-rules";
 
 const logger = createLogger("OrderService");
@@ -64,6 +65,22 @@ export class OrderService {
       });
     }
 
+    // «Захист саду»: весь сезон одним замовленням — −5% на пакетики плану (ціни з БД, план перераховано на сервері)
+    let discountTotal = 0;
+    if (input.seasonDiscountRequired) {
+      const discounted = seasonDiscountPrices(orderItems, input.seasonDiscountRequired);
+      if (discounted) {
+        for (const item of orderItems) {
+          const price = discounted[item.sku];
+          if (price === undefined) continue;
+          discountTotal += (item.price - price) * item.quantity;
+          item.price = price;
+          item.lineTotal = price * item.quantity;
+        }
+        subtotal = orderItems.reduce((s, i) => s + i.lineTotal, 0);
+      }
+    }
+
     // Minimum order: authoritative check on server-side subtotal (prices from DB, not client)
     if (subtotal < MIN_ORDER_AMOUNT) {
       logger.info("Order rejected: below minimum", { subtotal, minimum: MIN_ORDER_AMOUNT });
@@ -93,6 +110,7 @@ export class OrderService {
       comment: input.comment,
       paymentMethod: input.paymentMethod,
       subtotal,
+      discountTotal,
       total: subtotal,
       idempotencyKey: input.idempotencyKey,
       utmSource: input.utmSource,
