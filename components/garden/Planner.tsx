@@ -101,7 +101,7 @@ export function Planner({ catalog }: { catalog: GardenCatalog }) {
   const buyAll = () => {
     put(allLines);
     markSeasonOrder(stored, seasonDiscountRequirement(allLines));
-    setAdded("Увесь сезон у кошику. Знижка −5% на пакетики — при оформленні.");
+    setAdded("Увесь сезон у кошику. Знижка −5% — при оформленні.");
   };
 
   // «Зберегти план у кабінет»: без входу — на вхід і назад (план чекає в браузері)
@@ -208,7 +208,7 @@ export function Planner({ catalog }: { catalog: GardenCatalog }) {
                     {formatPrice(season.total)}
                     {season.total < fullPrice.total && <span className="ml-2 text-base font-normal text-gray-400 line-through">{formatPrice(fullPrice.total)}</span>}
                   </div>
-                  <div className="text-xs text-green-800">−5% на пакетики, якщо весь сезон одним замовленням{tier ? " · готові набори — за ціною набору" : ""}</div>
+                  <div className="text-xs text-green-800">−5%, якщо весь сезон одним замовленням{tier ? " · готові набори — за своєю ціною" : ""}</div>
                 </div>
                 <Button size="lg" onClick={buyAll} className="gap-2"><ShoppingCart className="h-5 w-5" /> Купити все на сезон</Button>
               </div>

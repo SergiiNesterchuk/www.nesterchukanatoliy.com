@@ -57,7 +57,7 @@ export function seasonLines(plan: Plan, catalog: GardenCatalog, tier: 5 | 15 | n
   return lines;
 }
 
-/** Пакетики сезону, на які діє −5% (готові набори мають свою ціну): артикул → кількість. */
+/** Товари сезону, на які діє −5% — пакетики й набори бордоської (готові набори мають свою ціну): артикул → кількість. */
 export function seasonDiscountRequirement(lines: CartLine[]): Record<string, number> {
   return Object.fromEntries(lines.filter((l) => l.kind === "prep").map((l) => [l.item.sku, l.qty]));
 }
