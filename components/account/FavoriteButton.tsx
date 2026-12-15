@@ -27,12 +27,13 @@ export function FavoriteButton({ productId, initialFavorite, compact = false }: 
       .catch(() => {});
   }, [productId, initialFavorite]);
 
+  const goToLogin = () => {
+    const back = window.location.pathname + window.location.search;
+    window.location.href = `/account/login?callbackUrl=${encodeURIComponent(back)}`;
+  };
+
   const toggle = async () => {
-    if (loggedIn === false) {
-      const back = window.location.pathname + window.location.search;
-      window.location.href = `/account/login?callbackUrl=${encodeURIComponent(back)}`;
-      return;
-    }
+    if (loggedIn === false) return goToLogin();
     setBusy(true);
     const next = !isFavorite;
     setIsFavorite(next);
@@ -43,6 +44,8 @@ export function FavoriteButton({ productId, initialFavorite, compact = false }: 
         body: JSON.stringify({ productId }),
       });
       const data = await res.json();
+      // Стан входу ще не встиг завантажитись, а покупець не увійшов
+      if (res.status === 401) return goToLogin();
       if (!data.success) setIsFavorite(!next);
       else if (initialFavorite !== undefined) router.refresh();
     } catch {
