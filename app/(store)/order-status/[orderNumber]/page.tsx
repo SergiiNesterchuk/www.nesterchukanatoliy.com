@@ -51,6 +51,7 @@ export default function OrderDetailPage() {
   const { orderNumber } = useParams<{ orderNumber: string }>();
   const searchParams = useSearchParams();
   const token = searchParams.get("token");
+  const resultToken = searchParams.get("t");
 
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [loading, setLoading] = useState(true);
@@ -61,9 +62,11 @@ export default function OrderDetailPage() {
 
     const body = token
       ? { token }
-      : { orderNumber: decodeURIComponent(orderNumber), phone: "", mode: "token_only" };
+      : resultToken
+        ? { orderNumber: decodeURIComponent(orderNumber), resultToken }
+        : { orderNumber: decodeURIComponent(orderNumber), phone: "", mode: "token_only" };
 
-    if (!token) {
+    if (!token && !resultToken) {
       setError("Для перегляду замовлення перейдіть за посиланням з email або знайдіть замовлення через форму пошуку.");
       setLoading(false);
       return;
@@ -81,7 +84,7 @@ export default function OrderDetailPage() {
       })
       .catch(() => setError("Помилка з'єднання"))
       .finally(() => setLoading(false));
-  }, [orderNumber, token]);
+  }, [orderNumber, token, resultToken]);
 
   if (loading) {
     return (

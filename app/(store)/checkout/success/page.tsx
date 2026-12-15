@@ -9,6 +9,7 @@ import { checkoutResultState, PAYMENT_CONFIRM_WAIT_MS, type CheckoutResultState,
 import { verifyOrderToken } from "@/shared/order-token";
 import { canPayOrder } from "@/shared/account-rules";
 import { buildViberUrl, formatPhoneDisplay } from "@/shared/viber";
+import { getAccountUser, orderByNumberWhere } from "@/shared/account";
 
 export const metadata: Metadata = {
   title: "Замовлення прийнято",
@@ -44,6 +45,21 @@ async function viberPhone(): Promise<string> {
 
 function overdueSince(startedAt: Date): boolean {
   return Date.now() - startedAt.getTime() > PAYMENT_CONFIRM_WAIT_MS;
+}
+
+/**
+ * Куди веде «Перевірити статус»: власнику (увійшов) — у кабінет, браузеру з токеном — на сторінку
+ * замовлення без форми, решті — на форму пошуку.
+ */
+async function statusHref(num: string | undefined, token: string | undefined, hasToken: boolean): Promise<string> {
+  if (!num) return "/order-status/";
+  const user = await getAccountUser().catch(() => null);
+  if (user) {
+    const own = await prisma.order.findFirst({ where: orderByNumberWhere(user, num), select: { id: true } }).catch(() => null);
+    if (own) return `/account/orders/${encodeURIComponent(num)}`;
+  }
+  if (hasToken && token) return `/order-status/${encodeURIComponent(num)}?t=${token}`;
+  return "/order-status/";
 }
 
 /** Коли востаннє відкривали оплату WayForPay для замовлення. */
@@ -109,6 +125,7 @@ export default async function CheckoutSuccessPage({
   const isCodOrder = !!order && (order.paymentPurpose === "cod_prepayment" || order.paymentMethod.includes("cod"));
   const canRepay = !!order && canPayOrder(order);
   const phone = state === "unpaid" || state === "refunded" ? await viberPhone() : DEFAULT_VIBER_PHONE;
+  const checkStatusHref = await statusHref(num, t, hasToken);
 
   const view: Record<CheckoutResultState, { title: string; Icon: typeof CheckCircle; color: string }> = {
     paid: { title: "Замовлення оплачено!", Icon: CheckCircle, color: "text-green-600" },
@@ -201,7 +218,7 @@ export default async function CheckoutSuccessPage({
       )}
 
       <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
-        <Link href="/order-status/" className="px-6 py-3 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 transition-colors">
+        <Link href={checkStatusHref} className="px-6 py-3 bg-green-600 text-white font-medium rounded-lg hover:bg-green-700 transition-colors">
           Перевірити статус
         </Link>
         <Link href="/" className="px-6 py-3 border border-gray-300 text-gray-700 font-medium rounded-lg hover:bg-gray-50 transition-colors">

@@ -44,7 +44,29 @@ function sanitizeOrder(order: {
 export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
-    const { orderNumber, phone, customerName, mode, token } = body;
+    const { orderNumber, phone, customerName, mode, token, resultToken } = body;
+
+    // Mode R: браузер, що оформив замовлення (токен результату зі сторінки після оплати), — без форми
+    if (resultToken && orderNumber) {
+      const { verifyOrderToken, ORDER_TOKEN_STATUS_DAYS } = await import("@/shared/order-token");
+      const order = verifyOrderToken(String(orderNumber), String(resultToken))
+        ? await prisma.order.findFirst({
+            where: {
+              OR: [{ orderNumber: String(orderNumber) }, { publicOrderNumber: String(orderNumber) }],
+              createdAt: { gte: new Date(Date.now() - ORDER_TOKEN_STATUS_DAYS * 24 * 60 * 60 * 1000) },
+            },
+            include: { items: true, statusHistory: { orderBy: { createdAt: "desc" }, take: 10 } },
+          })
+        : null;
+      if (!order) {
+        return NextResponse.json({
+          success: false,
+          error: { message: "Посилання недійсне або застаріло. Використайте форму пошуку." },
+          tokenExpired: true,
+        });
+      }
+      return NextResponse.json({ success: true, data: sanitizeOrder(order) });
+    }
 
     // Mode 0: token-based access (from email link)
     if (token) {

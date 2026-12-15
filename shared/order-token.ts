@@ -10,6 +10,9 @@ function secret(): string {
   return s;
 }
 
+/** Скільки днів після оформлення посилання з токеном відкриває сторінку статусу без форми. */
+export const ORDER_TOKEN_STATUS_DAYS = 30;
+
 export function orderToken(orderNumber: string): string {
   return createHmac("sha256", secret()).update(`order-result:${orderNumber}`).digest("hex").slice(0, 32);
 }

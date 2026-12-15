@@ -91,3 +91,16 @@ test("Viber для клієнтів у форматі 093-000-3008", async () =>
   assert.equal(formatPhoneDisplay("0930003008"), "093-000-3008");
   assert.equal(formatPhoneDisplay("+380930003008"), "093-000-3008");
 });
+
+test("Telegram: рядок про іншого отримувача, якщо стоїть галочка", async () => {
+  const { formatPaidOrderMessage } = await import("@/services/OrderPaidNotifier");
+  const base = {
+    id: "o1", orderNumber: "K-5595", publicOrderNumber: null, customerName: "Сергій Нестерчук", customerPhone: "+380994361300",
+    keycrmOrderId: "4744", total: 28000, prepaymentAmount: null, paymentStatus: "paid", paymentPurpose: "full_payment",
+    paymentMethod: "card_wayforpay", deliveryMethod: "nova_poshta_branch", deliveryCity: "Бровари", deliveryBranchName: "Поштомат №2101",
+    deliveryAddress: null, items: [{ name: "Оцет", quantity: 1, lineTotal: 28000 }],
+  };
+  const withRecipient = formatPaidOrderMessage({ ...base, recipientName: "Анатолій Нестерчук", recipientPhone: "+380994361301" });
+  assert.ok(withRecipient.includes("⚠️ Отримувач — інша людина: Анатолій Нестерчук, +380 99 436 13 01"), withRecipient);
+  assert.ok(!formatPaidOrderMessage(base).includes("Отримувач"));
+});

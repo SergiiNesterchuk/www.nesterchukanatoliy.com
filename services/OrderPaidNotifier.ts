@@ -18,6 +18,8 @@ interface PaidOrder {
   publicOrderNumber: string | null;
   customerName: string;
   customerPhone: string;
+  recipientName?: string | null;
+  recipientPhone?: string | null;
   keycrmOrderId: string | null;
   total: number;
   prepaymentAmount: number | null;
@@ -66,6 +68,10 @@ export function formatPaidOrderMessage(
   lines.push(prepay ? `✅ Аванс отримано · ${escapeHtml(num)}` : `💰 Оплачено повністю · ${escapeHtml(num)}`);
   lines.push(`👤 ${escapeHtml(order.customerName)}`);
   lines.push(`📞 ${escapeHtml(formatPhoneUA(order.customerPhone))}`);
+  if (order.recipientName || order.recipientPhone) {
+    const recipient = [order.recipientName, order.recipientPhone ? formatPhoneUA(order.recipientPhone) : null].filter(Boolean).join(", ");
+    lines.push(`⚠️ Отримувач — інша людина: ${escapeHtml(recipient)}`);
+  }
   lines.push(`🧾 Сайт: ${escapeHtml(num)}${order.keycrmOrderId ? ` · KeyCRM: ${escapeHtml(order.keycrmOrderId)}` : ""}`);
   for (const item of order.items) {
     lines.push(`🛒 ${escapeHtml(item.name)} × ${item.quantity} — ${uah(item.lineTotal)}`);
@@ -90,6 +96,7 @@ async function loadOrder(orderId: string): Promise<PaidOrder | null> {
     where: { id: orderId },
     select: {
       id: true, orderNumber: true, publicOrderNumber: true, customerName: true, customerPhone: true,
+      recipientName: true, recipientPhone: true,
       keycrmOrderId: true, total: true, prepaymentAmount: true, paymentStatus: true, paymentPurpose: true,
       paymentMethod: true, deliveryMethod: true, deliveryCity: true, deliveryBranchName: true, deliveryAddress: true,
       items: { select: { name: true, quantity: true, lineTotal: true } },
