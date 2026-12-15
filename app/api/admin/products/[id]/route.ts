@@ -71,7 +71,7 @@ export const PUT = adminGuard(async (
     // Товар повернувся в наявність — листи тим, хто просив повідомити (не блокує збереження)
     if (before && before.stockStatus !== "in_stock" && product.stockStatus === "in_stock") {
       import("@/services/StockNotifier")
-        .then(({ notifyBackInStock }) => notifyBackInStock(id))
+        .then(({ runStockQueue }) => runStockQueue())
         .catch((e) => console.error("[Admin] Back-in-stock notify failed:", e instanceof Error ? e.message : e));
     }
     return successResponse(product);

@@ -2,6 +2,10 @@ import { Resend } from "resend";
 import { createLogger } from "@/shared/logger";
 import { formatPrice } from "@/shared/money";
 import { IntegrationLogRepository } from "@/repositories/IntegrationLogRepository";
+import { isRateLimited } from "@/shared/stock-queue-rules";
+
+/** Результат листа з черги: sent — надіслано, rate_limited — ліміт Resend (429), failed — інша помилка. */
+export type QueuedEmailResult = { status: "sent" | "rate_limited" | "failed"; error?: string };
 
 const logger = createLogger("EmailService");
 
@@ -147,12 +151,12 @@ export class EmailService {
   }
 
   /** «Товар знову в наявності» для підписки «Повідомити, коли з'явиться». */
-  static async sendBackInStock(to: string, product: { name: string; url: string; price: number; imageUrl: string | null }): Promise<boolean> {
-    if (!isValidEmail(to)) return false;
+  static async sendBackInStock(to: string, product: { name: string; url: string; price: number; imageUrl: string | null }): Promise<QueuedEmailResult> {
+    if (!isValidEmail(to)) return { status: "failed", error: "Невірний email" };
     const resend = getResendClient();
     if (!resend) {
       logger.info("Back-in-stock email skipped: RESEND_API_KEY not configured");
-      return false;
+      return { status: "failed", error: "RESEND_API_KEY not configured" };
     }
 
     const fromName = process.env.EMAIL_FROM_NAME || "Магазин Анатолія Нестерчука";
@@ -182,24 +186,30 @@ export class EmailService {
       subject: `${product.name} — знову в наявності`,
       html,
       text,
-    }).catch((e: unknown) => ({ error: { message: e instanceof Error ? e.message : String(e) } }));
+    }).catch((e: unknown) => ({ error: { message: e instanceof Error ? e.message : String(e), statusCode: null, name: "application_error" } }));
 
-    const error = (result as { error?: { message?: string } | null }).error;
-    await IntegrationLogRepository.create({
+    const error = (result as { error?: { message?: string; statusCode?: number | null; name?: string } | null }).error;
+    const rateLimited = isRateLimited(error);
+    // Ліміт Resend (429) — очікувана ситуація, а не проблема інтеграції: у журнал інтеграцій не пишемо
+    if (!rateLimited) await IntegrationLogRepository.create({
       integration: "resend",
       direction: "outbound",
       method: "POST",
       endpoint: "emails.send",
       entityType: "stock_subscription",
       entityId: product.url,
-      responseStatus: error ? 500 : 200,
+      responseStatus: error ? error.statusCode || 500 : 200,
       errorMessage: error?.message?.substring(0, 500),
     }).catch(() => {});
+    if (rateLimited) {
+      logger.info("Back-in-stock email deferred: Resend limit reached", { name: error?.name });
+      return { status: "rate_limited", error: error?.message };
+    }
     if (error) {
       logger.error("Back-in-stock email failed", { error: error.message });
-      return false;
+      return { status: "failed", error: error.message };
     }
-    return true;
+    return { status: "sent" };
   }
 
   static async sendTestEmail(to: string): Promise<{ success: boolean; error?: string }> {

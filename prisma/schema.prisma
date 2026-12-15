@@ -487,6 +487,9 @@ model StockSubscription {
   userId     String?
   user       User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
   notifiedAt DateTime?
+  sendingAt  DateTime? // лист саме відправляється (захист від подвійної відправки)
+  attempts   Int       @default(0) // невдалі спроби (не враховуючи ліміт Resend)
+  lastError  String?
   createdAt  DateTime  @default(now())
 
   @@unique([productId, email])

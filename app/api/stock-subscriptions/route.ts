@@ -19,7 +19,7 @@ export async function POST(request: NextRequest) {
     const user = await getAccountUser();
     await prisma.stockSubscription.upsert({
       where: { productId_email: { productId: data.productId, email: data.email } },
-      update: { notifiedAt: null, ...(user ? { userId: user.id } : {}) },
+      update: { notifiedAt: null, attempts: 0, lastError: null, ...(user ? { userId: user.id } : {}) },
       create: { productId: data.productId, email: data.email, userId: user?.id },
     });
     return successResponse({ subscribed: true, message: `Повідомимо на ${data.email}, щойно товар з'явиться` });
