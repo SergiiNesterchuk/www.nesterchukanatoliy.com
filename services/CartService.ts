@@ -1,12 +1,13 @@
 import { ProductRepository } from "@/repositories/ProductRepository";
 import type { CartValidationResult } from "@/entities/cart";
+import { isOrderable, unavailableMessage } from "@/shared/stock-rules";
 
 export class CartService {
   static async validateCart(
     items: Array<{ productId: string; quantity: number }>
   ): Promise<CartValidationResult> {
     const productIds = items.map((item) => item.productId);
-    const products = await ProductRepository.findByIds(productIds);
+    const products = await ProductRepository.findByIdsAnyStatus(productIds);
     const productMap = new Map(products.map((p) => [p.id, p]));
 
     const errors: string[] = [];
@@ -14,7 +15,7 @@ export class CartService {
       const product = productMap.get(item.productId);
 
       if (!product) {
-        errors.push(`Товар не знайдено: ${item.productId}`);
+        errors.push(unavailableMessage(null));
         return {
           productId: item.productId,
           productSlug: "",
@@ -33,19 +34,18 @@ export class CartService {
         };
       }
 
-      const available = product.stockStatus === "in_stock";
+      const available = isOrderable(product);
       const maxQty = product.quantity;
       let adjustedQty = item.quantity;
       let quantityAdjusted = false;
 
-      if (maxQty !== null && adjustedQty > maxQty) {
+      if (!available) {
+        // Кількість не чіпаємо: товар лишається в кошику з позначкою, покупець прибирає його сам
+        errors.push(unavailableMessage(product.name));
+      } else if (maxQty !== null && adjustedQty > maxQty) {
         adjustedQty = maxQty;
         quantityAdjusted = true;
-        if (maxQty === 0) {
-          errors.push(`${product.name} — немає в наявності`);
-        } else {
-          errors.push(`${product.name} — доступно лише ${maxQty} шт.`);
-        }
+        errors.push(`${product.name} — доступно лише ${maxQty} шт.`);
       }
 
       return {

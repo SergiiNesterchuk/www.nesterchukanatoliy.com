@@ -9,11 +9,14 @@ import { CartItem } from "./CartItem";
 import { useCartStore } from "@/hooks/useCart";
 import { formatPrice } from "@/shared/money";
 import { MIN_ORDER_AMOUNT } from "@/shared/constants";
+import { useCartStockSync } from "@/hooks/useCartStockSync";
 
 export function CartDrawer() {
   const { items, isOpen, closeCart, updateQuantity, removeItem, totalPrice } = useCartStore();
   const subtotal = totalPrice();
   const belowMinimum = subtotal < MIN_ORDER_AMOUNT;
+  useCartStockSync(isOpen);
+  const hasUnavailable = items.some((i) => i.stockStatus !== "in_stock");
 
   const safeUpdateQuantity = (productId: string, qty: number) => {
     if (qty <= 0) {
@@ -75,13 +78,15 @@ export function CartDrawer() {
               <span>Разом:</span>
               <span>{formatPrice(subtotal)}</span>
             </div>
-            {belowMinimum ? (
+            {hasUnavailable || belowMinimum ? (
               <>
                 <Button size="lg" className="w-full" disabled>
                   Оформити замовлення
                 </Button>
                 <p className="text-center text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-                  Мінімальна сума замовлення — {MIN_ORDER_AMOUNT / 100} грн
+                  {hasUnavailable
+                    ? "Приберіть з кошика товари, яких немає в наявності"
+                    : `Мінімальна сума замовлення — ${MIN_ORDER_AMOUNT / 100} грн`}
                 </p>
               </>
             ) : (

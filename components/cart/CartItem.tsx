@@ -13,12 +13,13 @@ interface CartItemProps {
 }
 
 export function CartItem({ item, onUpdateQuantity, onRemove }: CartItemProps) {
+  const unavailable = item.stockStatus !== "in_stock";
   return (
     <div className="flex gap-3 py-3">
       {/* Image */}
       <Link href={`/${item.productSlug}/`} className="relative w-16 h-16 rounded-lg overflow-hidden bg-gray-100 flex-shrink-0">
         {item.imageUrl ? (
-          <img src={item.imageUrl} alt={item.name} className="absolute inset-0 w-full h-full object-cover" />
+          <img src={item.imageUrl} alt={item.name} className={`absolute inset-0 w-full h-full object-cover ${unavailable ? "grayscale opacity-60" : ""}`} />
         ) : (
           <div className="w-full h-full flex items-center justify-center text-gray-300">
             <svg className="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -36,13 +37,18 @@ export function CartItem({ item, onUpdateQuantity, onRemove }: CartItemProps) {
         <div className="mt-1 text-sm font-semibold text-gray-900">
           {formatPrice(item.price * item.quantity)}
         </div>
+        {unavailable && (
+          <div className="mt-1 inline-flex text-xs font-medium text-red-700 bg-red-50 rounded px-1.5 py-0.5">Немає в наявності</div>
+        )}
         <div className="mt-2 flex items-center gap-2">
-          <QuantitySelector
-            value={item.quantity}
-            onChange={(qty) => onUpdateQuantity(item.productId, qty)}
-            max={item.maxQuantity ?? 99}
-            className="scale-90 origin-left"
-          />
+          {!unavailable && (
+            <QuantitySelector
+              value={item.quantity}
+              onChange={(qty) => onUpdateQuantity(item.productId, qty)}
+              max={item.maxQuantity ?? 99}
+              className="scale-90 origin-left"
+            />
+          )}
           <button
             onClick={() => onRemove(item.productId)}
             className="p-1 text-gray-400 hover:text-red-500 transition-colors"

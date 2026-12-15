@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useCartStore } from "@/hooks/useCart";
+import { useCartStockSync } from "@/hooks/useCartStockSync";
 import { formatPrice } from "@/shared/money";
 import { extractPhoneDigitsUA, formatPhoneDigitsUA } from "@/shared/phone";
 import { DELIVERY_METHODS, COD_PREPAYMENT_AMOUNT, MIN_ORDER_AMOUNT, MAX_CART_QUANTITY } from "@/shared/constants";
@@ -51,6 +52,15 @@ interface PaymentMethodOption {
   requiresOnlinePayment: boolean;
 }
 
+/** Ключ ідемпотентності: повторне натискання не створить друге замовлення. */
+function newIdempotencyKey(): string {
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
+function goTo(url: string) {
+  window.location.href = url;
+}
+
 export function CheckoutForm() {
   const { items, totalPrice, clearCart, updateQuantity, removeItem } = useCartStore();
   const [submitting, setSubmitting] = useState(false);
@@ -61,35 +71,12 @@ export function CheckoutForm() {
   // early return, and zustand persist rehydrates synchronously before the first client render.
   const belowMinimum = totalPrice() < MIN_ORDER_AMOUNT;
 
-  // Stock kept in localStorage can be stale — refresh it once from the server.
-  // Fails open: OrderService remains the authoritative check.
-  const [stockMap, setStockMap] = useState<Record<string, number | null>>({});
-  const [stockNotice, setStockNotice] = useState("");
-  useEffect(() => {
-    const { items: current, updateQuantity: update } = useCartStore.getState();
-    if (current.length === 0) return;
-    fetch("/api/cart/validate", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ items: current.map((i) => ({ productId: i.productId, quantity: i.quantity })) }),
-    })
-      .then((r) => r.json())
-      .then((d) => {
-        if (!d.success || !d.data) return;
-        const map: Record<string, number | null> = {};
-        for (const row of d.data.items) {
-          map[row.productId] = row.stockAvailable;
-          // Clamp stale quantities down to what is actually available
-          if (row.quantityAdjusted && row.quantity > 0) update(row.productId, row.quantity);
-        }
-        setStockMap(map);
-        setStockNotice((d.data.errors as string[]).join(" "));
-      })
-      .catch(() => {});
-  }, []);
+  // Наявність і залишки з localStorage можуть бути застарілими — звіряємо з сервером.
+  // Сервер (OrderService) усе одно відхилить товар, якого немає.
+  const stockNotice = useCartStockSync();
+  const unavailable = items.filter((i) => i.stockStatus !== "in_stock");
 
-  const maxQtyFor = (item: { productId: string; maxQuantity: number | null }) =>
-    stockMap[item.productId] ?? item.maxQuantity ?? MAX_CART_QUANTITY;
+  const maxQtyFor = (item: { maxQuantity: number | null }) => item.maxQuantity ?? MAX_CART_QUANTITY;
 
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState(""); // 9 digits after +380
@@ -348,6 +335,7 @@ export function CheckoutForm() {
   const validate = (): boolean => {
     const e: Record<string, string> = {};
     if (items.length === 0) e.items = "Кошик порожній";
+    else if (unavailable.length > 0) e.items = `Немає в наявності: ${unavailable.map((i) => i.name).join(", ")}. Приберіть з кошика, щоб оформити замовлення.`;
     else if (totalPrice() < MIN_ORDER_AMOUNT) e.items = `Мінімальна сума замовлення — ${MIN_ORDER_AMOUNT / 100} грн`;
     else {
       const over = items.find((i) => i.quantity > maxQtyFor(i));
@@ -376,7 +364,7 @@ export function CheckoutForm() {
     setSubmitting(true); setGeneralError("");
 
     try {
-      const idempotencyKey = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      const idempotencyKey = newIdempotencyKey();
       const response = await fetch("/api/checkout", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -421,19 +409,19 @@ export function CheckoutForm() {
       if (data.data.testMode) {
         alert(`ТЕСТОВИЙ РЕЖИМ\n\nЗамовлення ${data.data.orderNumber} створено.\nОплата зарахована автоматично (WayForPay не викликався).\nKeyCRM синхронізація вимкнена.`);
         const pmParam = data.data.paymentMethod ? `&pm=${data.data.paymentMethod}` : "";
-        window.location.href = `/checkout/success?order=${data.data.orderNumber}${pmParam}`;
+        goTo(`/checkout/success?order=${data.data.orderNumber}${pmParam}`);
         return;
       }
 
       if (data.data.requiresOnlinePayment && data.data.payment?.formFields) {
         const paymentData = encodeURIComponent(JSON.stringify({ url: data.data.payment.url, fields: data.data.payment.formFields }));
-        window.location.href = `/checkout/pay?data=${paymentData}`;
+        goTo(`/checkout/pay?data=${paymentData}`);
         return;
       }
 
       // COD or no payment — go directly to success
       const pmParam = data.data.paymentMethod ? `&pm=${data.data.paymentMethod}` : "";
-      window.location.href = `/checkout/success?order=${data.data.orderNumber}${pmParam}`;
+      goTo(`/checkout/success?order=${data.data.orderNumber}${pmParam}`);
     } catch { setGeneralError("Помилка з'єднання."); }
     finally { setSubmitting(false); }
   };
@@ -486,15 +474,21 @@ export function CheckoutForm() {
               <div key={item.productId} className="text-sm">
                 {/* Row 1: name + price + remove */}
                 <div className="flex items-start justify-between gap-2 mb-2">
-                  <span className="flex-1 text-gray-900 leading-snug line-clamp-2">{item.name}</span>
+                  <span className={`flex-1 leading-snug line-clamp-2 ${item.stockStatus !== "in_stock" ? "text-gray-400 line-through" : "text-gray-900"}`}>{item.name}</span>
                   <div className="flex items-center gap-2 flex-shrink-0">
                     <span className="font-medium">{formatPrice(item.price * item.quantity)}</span>
                     <button type="button" onClick={handleRemove}
                       className="text-gray-400 hover:text-red-500 text-lg leading-none" title="Видалити">×</button>
                   </div>
                 </div>
+                {item.stockStatus !== "in_stock" && (
+                  <div className="text-xs font-medium text-red-700 bg-red-50 rounded px-2 py-1 inline-flex items-center gap-2">
+                    Немає в наявності
+                    <button type="button" onClick={() => removeItem(item.productId)} className="underline">Прибрати</button>
+                  </div>
+                )}
                 {/* Row 2: quantity controls — capped at available stock (same source as CartItem) */}
-                <div className="flex items-center gap-1">
+                <div className={`flex items-center gap-1 ${item.stockStatus !== "in_stock" ? "hidden" : ""}`}>
                   <button type="button" onClick={handleMinus}
                     className="w-7 h-7 rounded border border-gray-300 flex items-center justify-center text-gray-600 hover:bg-gray-100">−</button>
                   <span className="w-8 text-center font-medium tabular-nums">{item.quantity}</span>
@@ -744,7 +738,13 @@ export function CheckoutForm() {
         </p>
       )}
 
-      <Button type="submit" size="lg" loading={submitting} disabled={submitting || belowMinimum} className="w-full">
+      {unavailable.length > 0 && (
+        <p className="text-center text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2.5">
+          Приберіть з кошика товари, яких немає в наявності: {unavailable.map((i) => i.name).join(", ")}
+        </p>
+      )}
+
+      <Button type="submit" size="lg" loading={submitting} disabled={submitting || belowMinimum || unavailable.length > 0} className="w-full">
         {submitting ? "Оформлення..." : (() => {
           const pm = paymentMethods.find((m) => m.key === selectedPaymentMethod);
           if (pm?.checkoutButtonLabel) return pm.checkoutButtonLabel;

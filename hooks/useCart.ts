@@ -13,6 +13,9 @@ interface CartStore {
   removeItem: (productId: string) => void;
   updateQuantity: (productId: string, quantity: number) => void;
   clearCart: () => void;
+  /** Оновити наявність і залишки з сервера (/api/cart/validate). */
+  syncStock: (rows: Array<{ productId: string; available: boolean; stockAvailable: number | null; quantity: number; quantityAdjusted: boolean }>) => void;
+  unavailableItems: () => CartItem[];
   totalItems: () => number;
   totalPrice: () => number;
 }
@@ -61,6 +64,22 @@ export const useCartStore = create<CartStore>()(
         });
       },
       clearCart: () => set({ items: [], isOpen: false }),
+      syncStock: (rows) => {
+        const byId = new Map(rows.map((r) => [r.productId, r]));
+        set({
+          items: get().items.map((i) => {
+            const row = byId.get(i.productId);
+            if (!row) return i;
+            return {
+              ...i,
+              stockStatus: row.available ? "in_stock" : "out_of_stock",
+              maxQuantity: row.stockAvailable,
+              quantity: row.quantityAdjusted && row.quantity > 0 ? row.quantity : i.quantity,
+            };
+          }),
+        });
+      },
+      unavailableItems: () => get().items.filter((i) => i.stockStatus !== "in_stock"),
       totalItems: () => get().items.reduce((sum, i) => sum + i.quantity, 0),
       totalPrice: () =>
         get().items.reduce((sum, i) => sum + i.price * i.quantity, 0),

@@ -50,9 +50,10 @@ export class ProductRepository {
     };
   }
 
-  static async findByIds(ids: string[]) {
+  /** Товари за id разом з вимкненими — щоб назвати покупцю, чого вже немає. */
+  static async findByIdsAnyStatus(ids: string[]) {
     return prisma.product.findMany({
-      where: { id: { in: ids }, isActive: true },
+      where: { id: { in: ids } },
       include: { images: { orderBy: { sortOrder: "asc" }, take: 1 } },
     });
   }

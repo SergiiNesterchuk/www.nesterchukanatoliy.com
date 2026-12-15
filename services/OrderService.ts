@@ -10,6 +10,7 @@ import { generatePublicOrderNumber } from "@/shared/order-number";
 import { generateOrderAccessToken } from "@/shared/access-token";
 import { isMockPayments, crmSyncEnabled } from "@/shared/features";
 import { MIN_ORDER_AMOUNT } from "@/shared/constants";
+import { isOrderable, unavailableMessage } from "@/shared/stock-rules";
 
 const logger = createLogger("OrderService");
 
@@ -29,7 +30,7 @@ export class OrderService {
     }
 
     const productIds = input.items.map((i) => i.productId);
-    const products = await ProductRepository.findByIds(productIds);
+    const products = await ProductRepository.findByIdsAnyStatus(productIds);
     const productMap = new Map(products.map((p) => [p.id, p]));
 
     const orderItems = [];
@@ -37,8 +38,8 @@ export class OrderService {
 
     for (const item of input.items) {
       const product = productMap.get(item.productId);
-      if (!product) throw new ValidationError(`Товар не знайдено: ${item.productId}`);
-      if (product.stockStatus !== "in_stock") throw new ValidationError(`"${product.name}" немає в наявності`);
+      // Сервер — остання перевірка: вимкнений, відсутній чи з нульовим залишком товар не оформлюється
+      if (!product || !isOrderable(product)) throw new ValidationError(unavailableMessage(product?.name));
       if (product.quantity !== null && product.quantity < item.quantity) {
         throw new ValidationError(`"${product.name}" — доступно лише ${product.quantity} шт.`);
       }
