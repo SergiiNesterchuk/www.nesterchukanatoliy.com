@@ -22,6 +22,8 @@ export interface PaymentResult {
   status: "success" | "failure" | "pending";
   rawPayload: string;
   signatureValid: boolean;
+  /** Статус транзакції від провайдера (WayForPay: Approved, Declined, Expired, Refunded, Voided…). */
+  transactionStatus?: string;
 }
 
 export interface PaymentProviderInterface {

@@ -159,6 +159,7 @@ export class WayForPayAdapter implements PaymentProviderInterface {
       status,
       rawPayload: data.rawBody,
       signatureValid,
+      transactionStatus: transactionStatus || undefined,
     };
   }
 

@@ -17,7 +17,7 @@ test("KeyCRM: без окремого отримувача отримувач = 
   assert.equal(payload.buyer.full_name, "Сергій Нестерчук");
   assert.equal(payload.shipping?.recipient_full_name, "Сергій Нестерчук");
   assert.equal(payload.shipping?.recipient_phone, "+380671234567");
-  assert.ok(!payload.manager_comment?.includes("Отримувач"));
+  assert.ok(!payload.manager_comment?.includes("ІНШІЙ ЛЮДИНІ"));
 });
 
 test("KeyCRM: окремий отримувач іде в доставку, покупець лишається покупцем", () => {
@@ -26,7 +26,7 @@ test("KeyCRM: окремий отримувач іде в доставку, по
   assert.equal(payload.buyer.phone, "+380671234567");
   assert.equal(payload.shipping?.recipient_full_name, "Анна Коваль");
   assert.equal(payload.shipping?.recipient_phone, "+380501112233");
-  assert.ok(payload.manager_comment?.includes("Отримувач (не покупець): Анна Коваль, +380501112233"));
+  assert.equal(payload.manager_comment?.split("\n")[0], "⚠️ ВІДПРАВИТИ ІНШІЙ ЛЮДИНІ (не покупцю): Анна Коваль, +380501112233");
 });
 
 const syncOrder = { id: "o1", orderNumber: "K-5001", customerName: "Сергій Нестерчук", customerPhone: "+380671234567", deliveryCity: "Київ", deliveryBranchName: "Відділення №1" };

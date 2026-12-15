@@ -409,7 +409,7 @@ export function CheckoutForm() {
       if (data.data.testMode) {
         alert(`ТЕСТОВИЙ РЕЖИМ\n\nЗамовлення ${data.data.orderNumber} створено.\nОплата зарахована автоматично (WayForPay не викликався).\nKeyCRM синхронізація вимкнена.`);
         const pmParam = data.data.paymentMethod ? `&pm=${data.data.paymentMethod}` : "";
-        goTo(`/checkout/success?order=${data.data.orderNumber}${pmParam}`);
+        goTo(`/checkout/success?order=${encodeURIComponent(data.data.orderNumber)}${pmParam}&t=${data.data.resultToken || ""}`);
         return;
       }
 
@@ -421,7 +421,7 @@ export function CheckoutForm() {
 
       // COD or no payment — go directly to success
       const pmParam = data.data.paymentMethod ? `&pm=${data.data.paymentMethod}` : "";
-      goTo(`/checkout/success?order=${data.data.orderNumber}${pmParam}`);
+      goTo(`/checkout/success?order=${encodeURIComponent(data.data.orderNumber)}${pmParam}&t=${data.data.resultToken || ""}`);
     } catch { setGeneralError("Помилка з'єднання."); }
     finally { setSubmitting(false); }
   };

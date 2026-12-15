@@ -1,40 +1,42 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildAbsoluteUrl } from "@/shared/url";
 import { createLogger } from "@/shared/logger";
+import { returnHintFromWayForPay } from "@/shared/checkout-result";
+import { verifyOrderToken } from "@/shared/order-token";
 
 const logger = createLogger("PaymentReturn");
 
 /**
- * WayForPay redirects user back via POST to returnUrl.
- * Extracts order ref and redirects to success page.
+ * Куди повернути покупця після WayForPay. transactionStatus з повернення — лише підказка
+ * для сторінки результату (статус оплати в БД встановлює колбек), токен — щоб показати кнопку «Оплатити».
  */
-export async function POST(request: NextRequest) {
-  const order = request.nextUrl.searchParams.get("order") || "";
+function successUrl(orderRef: string, token: string | null, transactionStatus: string | null): string {
+  if (!orderRef) return buildAbsoluteUrl("/checkout/success");
+  const params = new URLSearchParams({ order: orderRef });
+  if (token && verifyOrderToken(orderRef, token)) params.set("t", token);
+  const hint = returnHintFromWayForPay(transactionStatus);
+  if (hint) params.set("status", hint);
+  return buildAbsoluteUrl(`/checkout/success?${params.toString()}`);
+}
 
-  let orderRef = order;
+/** WayForPay redirects user back via POST to returnUrl. */
+export async function POST(request: NextRequest) {
+  let orderRef = request.nextUrl.searchParams.get("order") || "";
+  const token = request.nextUrl.searchParams.get("t");
+  let transactionStatus: string | null = null;
   try {
     const formData = await request.formData();
     const bodyOrder = formData.get("orderReference") as string;
     if (bodyOrder && !orderRef) orderRef = bodyOrder;
+    transactionStatus = (formData.get("transactionStatus") as string) || null;
   } catch { /* Not form data */ }
 
-  logger.info("Payment return POST", { orderRef });
-
-  const successUrl = orderRef
-    ? buildAbsoluteUrl(`/checkout/success?order=${orderRef}`)
-    : buildAbsoluteUrl("/checkout/success");
-
-  return NextResponse.redirect(successUrl, 303);
+  logger.info("Payment return POST", { orderRef, transactionStatus });
+  return NextResponse.redirect(successUrl(orderRef, token, transactionStatus), 303);
 }
 
 export async function GET(request: NextRequest) {
   const order = request.nextUrl.searchParams.get("order") || "";
-
   logger.info("Payment return GET", { order });
-
-  const successUrl = order
-    ? buildAbsoluteUrl(`/checkout/success?order=${order}`)
-    : buildAbsoluteUrl("/checkout/success");
-
-  return NextResponse.redirect(successUrl, 302);
+  return NextResponse.redirect(successUrl(order, request.nextUrl.searchParams.get("t"), null), 302);
 }

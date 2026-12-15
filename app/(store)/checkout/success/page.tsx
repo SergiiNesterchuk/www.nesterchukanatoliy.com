@@ -1,8 +1,14 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CheckCircle, Clock, XCircle, Package, CreditCard } from "lucide-react";
+import { CheckCircle, Clock, XCircle, Package, CreditCard, RotateCcw, MessageCircle } from "lucide-react";
 import { prisma } from "@/shared/db";
 import { OrderCopyButton } from "./OrderCopyButton";
+import { PaymentStatusWatcher } from "./PaymentStatusWatcher";
+import { PayOrderButton } from "@/components/account/PayOrderButton";
+import { checkoutResultState, PAYMENT_CONFIRM_WAIT_MS, type CheckoutResultState, type ReturnHint } from "@/shared/checkout-result";
+import { verifyOrderToken } from "@/shared/order-token";
+import { canPayOrder } from "@/shared/account-rules";
+import { buildViberUrl, formatPhoneDisplay } from "@/shared/viber";
 
 export const metadata: Metadata = {
   title: "Замовлення прийнято",
@@ -12,6 +18,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 const FALLBACK_MESSAGE = "Замовлення прийнято! Наш менеджер зв'яжеться з вами найближчим часом.";
+const DEFAULT_VIBER_PHONE = "0930003008";
 
 /** Підставити шаблонні змінні в текст */
 function renderTemplate(template: string, vars: Record<string, string>): string {
@@ -29,127 +36,165 @@ function formatAmount(kopiyky: number): string {
   return Number.isInteger(uah) ? `${uah}` : uah.toFixed(2);
 }
 
+/** Номер для Viber — той самий, що в шапці сайту. */
+async function viberPhone(): Promise<string> {
+  const row = await prisma.settings.findUnique({ where: { key: "topbar_phone" } }).catch(() => null);
+  return row?.value?.trim() || DEFAULT_VIBER_PHONE;
+}
+
+function overdueSince(startedAt: Date): boolean {
+  return Date.now() - startedAt.getTime() > PAYMENT_CONFIRM_WAIT_MS;
+}
+
+/** Коли востаннє відкривали оплату WayForPay для замовлення. */
+async function lastPaymentStartedAt(orderId: string, fallback: Date): Promise<Date> {
+  const log = await prisma.integrationLog.findFirst({
+    where: { integration: "wayforpay", endpoint: "createPaymentSession", entityId: orderId },
+    orderBy: { createdAt: "desc" },
+    select: { createdAt: true },
+  }).catch(() => null);
+  return log?.createdAt ?? fallback;
+}
+
 export default async function CheckoutSuccessPage({
   searchParams,
 }: {
-  searchParams: Promise<{ order?: string; status?: string; pm?: string }>;
+  searchParams: Promise<{ order?: string; status?: string; pm?: string; t?: string }>;
 }) {
-  const { order: orderNumber, status, pm } = await searchParams;
-  const isFailed = status === "failed" || status === "Declined";
+  const { order: orderNumber, status, t } = await searchParams;
+  const hint: ReturnHint = status === "failed" || status === "Declined" ? "failed" : status === "approved" ? "approved" : null;
 
-  // Підвантажити замовлення з БД для отримання деталей
-  let orderData: {
-    orderNumber: string;
-    total: number;
-    prepaymentAmount: number | null;
-    paymentMethod: string;
-    paymentStatus: string;
-    paymentPurpose: string | null;
-  } | null = null;
-
-  let successMessage = FALLBACK_MESSAGE;
-
-  if (orderNumber && !isFailed) {
-    try {
-      orderData = await prisma.order.findFirst({
-        where: {
-          OR: [
-            { orderNumber },
-            { publicOrderNumber: orderNumber },
-          ],
-        },
+  const order = orderNumber
+    ? await prisma.order.findFirst({
+        where: { OR: [{ orderNumber }, { publicOrderNumber: orderNumber }] },
         select: {
-          orderNumber: true,
-          total: true,
-          prepaymentAmount: true,
-          paymentMethod: true,
-          paymentStatus: true,
-          paymentPurpose: true,
+          id: true, orderNumber: true, publicOrderNumber: true, status: true, total: true, prepaymentAmount: true,
+          paymentMethod: true, paymentStatus: true, paymentPurpose: true, deliveryStatus: true, createdAt: true,
         },
-      });
+      }).catch(() => null)
+    : null;
 
-      if (orderData) {
-        // Знайти paymentMethod і його customerInstruction
-        const pmRecord = await prisma.paymentMethod.findFirst({
-          where: { key: orderData.paymentMethod },
-          select: { customerInstruction: true, title: true },
-        });
+  const num = order ? order.publicOrderNumber || order.orderNumber : orderNumber;
+  const hasToken = !!(order && num && verifyOrderToken(num, t));
 
-        const template = pmRecord?.customerInstruction || FALLBACK_MESSAGE;
-        const total = orderData.total;
-        const prepayment = orderData.prepaymentAmount || 0;
-        // Для COD передплати: навіть якщо callback ще не оновив paymentStatus,
-        // показуємо prepaymentAmount як оплачену суму (клієнт вже заплатив)
-        const isCodPrepay = orderData.paymentPurpose === "cod_prepayment";
-        const paid = orderData.paymentStatus === "paid" ? total
-          : orderData.paymentStatus === "partial_paid" ? prepayment
-          : isCodPrepay ? prepayment  // fallback: передплата була відправлена
-          : 0;
-        const remaining = isCodPrepay ? (total - prepayment) : (total - paid);
-
-        successMessage = renderTemplate(template, {
-          orderNumber: orderData.orderNumber,
-          totalAmount: formatAmount(total),
-          paidAmount: formatAmount(paid),
-          prepaymentAmount: formatAmount(prepayment),
-          remainingAmount: formatAmount(remaining),
-          paymentMethodTitle: pmRecord?.title || "",
-        });
-      }
-    } catch { /* fallback */ }
+  let state: CheckoutResultState = order ? checkoutResultState(order, hint) : hint === "failed" ? "unpaid" : "accepted";
+  let waitedTooLong = false;
+  if (order && state === "processing") {
+    // Не чекаємо вічно: якщо підтвердження немає довше PAYMENT_CONFIRM_WAIT_MS — «не оплачено»
+    if (overdueSince(await lastPaymentStartedAt(order.id, order.createdAt))) {
+      state = "unpaid";
+      waitedTooLong = true;
+    }
   }
 
-  // Визначити іконку і заголовок
-  const isCod = pm?.includes("cod") || orderData?.paymentPurpose === "cod_prepayment";
-  const isBankTransfer = pm === "bank_transfer" || orderData?.paymentMethod === "bank_transfer";
-  const codPrepaymentConfirmed = isCod && orderData?.paymentStatus === "partial_paid";
-
-  const title = isFailed
-    ? "Оплата не пройшла"
-    : isBankTransfer
-      ? "Замовлення прийнято!"
-      : codPrepaymentConfirmed
-        ? "Аванс отримано!"
-        : isCod
-          ? "Замовлення оформлено!"
-          : "Замовлення прийнято!";
-
-  const Icon = isFailed ? XCircle : isBankTransfer ? CreditCard : isCod ? Package : CheckCircle;
-  const iconColor = isFailed ? "text-red-500" : "text-green-600";
-
-  // Для failed — окремий текст
-  if (isFailed) {
-    successMessage = "Оплата не була завершена. Ваше замовлення збережено — ви можете спробувати оплатити пізніше.";
+  // Шаблон способу оплати з адмінки — лише для станів, де оплата справді є або не потрібна
+  let message = FALLBACK_MESSAGE;
+  if (order && ["paid", "prepaid", "bank_transfer", "accepted"].includes(state)) {
+    const pmRecord = await prisma.paymentMethod.findFirst({
+      where: { key: order.paymentMethod },
+      select: { customerInstruction: true, title: true },
+    }).catch(() => null);
+    const prepayment = order.prepaymentAmount || 0;
+    const paid = state === "paid" ? order.total : state === "prepaid" ? prepayment : 0;
+    message = renderTemplate(pmRecord?.customerInstruction || FALLBACK_MESSAGE, {
+      orderNumber: num || "",
+      totalAmount: formatAmount(order.total),
+      paidAmount: formatAmount(paid),
+      prepaymentAmount: formatAmount(prepayment),
+      remainingAmount: formatAmount(order.total - paid),
+      paymentMethodTitle: pmRecord?.title || "",
+    });
   }
+
+  const isCodOrder = !!order && (order.paymentPurpose === "cod_prepayment" || order.paymentMethod.includes("cod"));
+  const canRepay = !!order && canPayOrder(order);
+  const phone = state === "unpaid" || state === "refunded" ? await viberPhone() : DEFAULT_VIBER_PHONE;
+
+  const view: Record<CheckoutResultState, { title: string; Icon: typeof CheckCircle; color: string }> = {
+    paid: { title: "Замовлення оплачено!", Icon: CheckCircle, color: "text-green-600" },
+    prepaid: { title: "Аванс отримано!", Icon: Package, color: "text-green-600" },
+    bank_transfer: { title: "Замовлення прийнято!", Icon: CreditCard, color: "text-green-600" },
+    accepted: { title: "Замовлення прийнято!", Icon: CheckCircle, color: "text-green-600" },
+    refunded: { title: "Оплату повернено", Icon: RotateCcw, color: "text-gray-500" },
+    unpaid: { title: isCodOrder ? "Аванс не оплачено" : "Замовлення не оплачено", Icon: XCircle, color: "text-red-500" },
+    processing: { title: "Перевіряємо оплату", Icon: Clock, color: "text-amber-500" },
+  };
+  const { title, Icon, color } = view[state];
 
   return (
     <div className="max-w-xl mx-auto px-4 py-16 text-center">
       <div className="flex justify-center mb-6">
-        <Icon className={`h-16 w-16 ${iconColor}`} />
+        <Icon className={`h-16 w-16 ${color}`} />
       </div>
 
       <h1 className="text-2xl font-bold text-gray-900">{title}</h1>
 
-      {orderNumber && (
+      {num && (
         <div className="mt-3">
           <p className="text-lg text-gray-600">Номер замовлення:</p>
           <div className="mt-1 flex items-center justify-center gap-2">
-            <span className="text-xl font-bold font-mono text-gray-900">{orderNumber}</span>
-            <OrderCopyButton orderNumber={orderNumber} />
+            <span className="text-xl font-bold font-mono text-gray-900">{num}</span>
+            <OrderCopyButton orderNumber={num} />
           </div>
           <p className="mt-1 text-xs text-gray-400">Збережіть цей номер для перевірки статусу</p>
         </div>
       )}
 
-      <p className="mt-4 text-gray-500 leading-relaxed">{successMessage}</p>
+      {state === "processing" && (
+        <>
+          <p className="mt-4 text-gray-500 leading-relaxed">
+            Чекаємо підтвердження від платіжної системи. Це зазвичай займає кілька секунд — сторінка оновиться сама.
+          </p>
+          <PaymentStatusWatcher />
+        </>
+      )}
 
-      {isCod && !isFailed && (
+      {state === "unpaid" && (
+        <div className="mt-4 space-y-4">
+          <p className="text-gray-600 leading-relaxed">
+            {waitedTooLong
+              ? "Ми не отримали підтвердження оплати, тож замовлення поки не оплачено."
+              : `Ваш платіж не пройшов, ${isCodOrder ? "аванс за замовлення не оплачено" : "замовлення не оплачено"}.`}{" "}
+            Замовлення збережено.
+          </p>
+          {canRepay && hasToken && num && (
+            <div className="max-w-xs mx-auto">
+              <PayOrderButton orderNumber={num} token={t} size="lg" label="Оплатити" />
+              <p className="mt-1 text-xs text-gray-400">Можна оплатити карткою ще раз</p>
+            </div>
+          )}
+          {canRepay && !hasToken && (
+            <p className="text-sm text-gray-500">
+              Оплатити ще раз можна в <Link href={`/account/orders/${encodeURIComponent(num || "")}`} className="text-green-700 underline">особистому кабінеті</Link>.
+            </p>
+          )}
+          <p className="text-sm text-gray-600">
+            Якщо бажаєте отримати реквізити або зв&apos;язатися з менеджером — напишіть нам у Viber:{" "}
+            <a href={buildViberUrl(phone)} className="inline-flex items-center gap-1 font-medium text-purple-700 hover:underline">
+              <MessageCircle className="h-4 w-4" />{formatPhoneDisplay(phone)}
+            </a>
+          </p>
+        </div>
+      )}
+
+      {state === "refunded" && (
+        <p className="mt-4 text-gray-500 leading-relaxed">
+          Кошти за це замовлення повернено. Якщо це помилка, напишіть нам у Viber:{" "}
+          <a href={buildViberUrl(phone)} className="font-medium text-purple-700 hover:underline">{formatPhoneDisplay(phone)}</a>
+        </p>
+      )}
+
+      {["paid", "prepaid", "bank_transfer", "accepted"].includes(state) && (
+        <p className="mt-4 text-gray-500 leading-relaxed">{message}</p>
+      )}
+
+      {state === "prepaid" && (
         <div className="mt-4 bg-orange-50 border border-orange-200 rounded-lg p-4 text-sm text-orange-700">
           <Clock className="h-5 w-5 inline mr-1" />Решту суми ви сплатите при отриманні на пошті
         </div>
       )}
 
-      {isBankTransfer && !isFailed && (
+      {state === "bank_transfer" && (
         <div className="mt-4 bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-700">
           <CreditCard className="h-5 w-5 inline mr-1" />Менеджер надішле реквізити
         </div>

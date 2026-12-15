@@ -8,6 +8,7 @@ import { isMockPayments, crmSyncEnabled } from "@/shared/features";
 import { ValidationError } from "@/shared/errors";
 import { getAccountUser } from "@/shared/account";
 import { AccountService } from "@/services/AccountService";
+import { orderToken } from "@/shared/order-token";
 
 export async function POST(request: NextRequest) {
   try {
@@ -91,6 +92,7 @@ export async function POST(request: NextRequest) {
         return successResponse({
           orderId: order.id,
           orderNumber: order.orderNumber,
+          resultToken: orderToken(order.orderNumber),
           paymentMethod: validated.paymentMethod,
           requiresOnlinePayment: false,
           prepaymentAmount,
@@ -121,6 +123,7 @@ export async function POST(request: NextRequest) {
       return successResponse({
         orderId: order.id,
         orderNumber: order.orderNumber,
+        resultToken: orderToken(order.orderNumber),
         paymentMethod: validated.paymentMethod,
         requiresOnlinePayment: true,
         prepaymentAmount,
@@ -157,6 +160,7 @@ export async function POST(request: NextRequest) {
       return successResponse({
         orderId: order.id,
         orderNumber: order.orderNumber,
+        resultToken: orderToken(order.orderNumber),
         paymentMethod: validated.paymentMethod,
         requiresOnlinePayment: false,
       });
@@ -176,6 +180,7 @@ export async function POST(request: NextRequest) {
         return successResponse({
           orderId: order.id,
           orderNumber: order.orderNumber,
+          resultToken: orderToken(order.orderNumber),
           paymentMethod: validated.paymentMethod,
           requiresOnlinePayment: false,
           testMode: true,
@@ -198,6 +203,7 @@ export async function POST(request: NextRequest) {
       return successResponse({
         orderId: order.id,
         orderNumber: order.orderNumber,
+        resultToken: orderToken(order.orderNumber),
         paymentMethod: validated.paymentMethod,
         requiresOnlinePayment: true,
         payment: payment

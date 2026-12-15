@@ -591,10 +591,11 @@ export class KeyCRMService {
         ? `${refundLabel} WayForPay скасовано / кошти повернено. Замовлення сайту: ${orderNum}. Сума: ${amountStr} грн. Transaction ID: ${txId}. Фінансовий запис у KeyCRM синхронізовано.`
         : `Увага: ${refundLabel.toLowerCase()} WayForPay повернено. Замовлення сайту: ${orderNum}. Сума: ${amountStr} грн. Transaction ID: ${txId}. Потрібна ручна перевірка фінансового запису.`;
 
+      // Не затираємо опис доставки (у т.ч. позначку про іншого отримувача) — дописуємо під ним
       await this.client.request(
         "PUT",
         `/order/${order.keycrmOrderId}`,
-        { manager_comment: commentText },
+        { manager_comment: `${KeyCRMMapper.buildManagerComment(order)}\n\n${commentText}` },
         "order",
         orderId
       );

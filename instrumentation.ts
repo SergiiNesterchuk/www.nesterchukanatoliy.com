@@ -2,6 +2,7 @@
  * Next.js викликає register() один раз при старті сервера.
  * Тут запускаються фонові задачі — без окремого cron-сервісу:
  *  - черга листів «товар з'явився» в межах денного ліміту Resend (щогодини);
+ *  - досилання повідомлень про оплату в Telegram, якщо відправка не вдалась (кожні 5 хв);
  *  - повтор відправки замовлень у KeyCRM (кожні 2 хв);
  *  - звірка активних замовлень з KeyCRM на сайт: статус, ТТН, оплата, дані (кожні 10 хв, лише читання).
  */
@@ -13,6 +14,7 @@ const STOCK_QUEUE_INTERVAL_MS = 60 * 60 * 1000;
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs") return;
   await startStockQueueWorker();
+  await startPaidNotificationRetryWorker();
   if (process.env.CRM_SYNC_ENABLED === "false" || !process.env.KEYCRM_API_KEY) return;
 
   const { KeyCRMService } = await import("@/services/KeyCRMService");
@@ -68,4 +70,26 @@ async function startStockQueueWorker() {
   setTimeout(tick, 60 * 1000).unref();
   setInterval(tick, STOCK_QUEUE_INTERVAL_MS).unref();
   logger.info("Stock queue worker started", { intervalMs: STOCK_QUEUE_INTERVAL_MS });
+}
+
+/** Повідомлення про оплату, що не дійшли в Telegram (мережевий збій), — досилаємо протягом 2 годин. */
+async function startPaidNotificationRetryWorker() {
+  if (!process.env.DATABASE_URL || !process.env.TELEGRAM_ALERT_BOT_TOKEN) return;
+  const { retryUnsentPaidNotifications } = await import("@/services/OrderPaidNotifier");
+  const { createLogger } = await import("@/shared/logger");
+  const logger = createLogger("PaidNotifyRetryWorker");
+  let running = false;
+  const tick = async () => {
+    if (running) return;
+    running = true;
+    try {
+      await retryUnsentPaidNotifications();
+    } catch (error) {
+      logger.error("Paid notification retry tick failed", { error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      running = false;
+    }
+  };
+  setInterval(tick, 5 * 60 * 1000).unref();
+  logger.info("Paid notification retry worker started", { intervalMs: 5 * 60 * 1000 });
 }

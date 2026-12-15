@@ -10,6 +10,9 @@ import { generatePublicOrderNumber } from "@/shared/order-number";
 import { generateOrderAccessToken } from "@/shared/access-token";
 import { isMockPayments, crmSyncEnabled } from "@/shared/features";
 import { MIN_ORDER_AMOUNT } from "@/shared/constants";
+import { amountToPay, canPayOrder } from "@/shared/account-rules";
+import { orderToken } from "@/shared/order-token";
+import { decideFailedCallback } from "@/shared/payment-callback-rules";
 import { isOrderable, unavailableMessage } from "@/shared/stock-rules";
 
 const logger = createLogger("OrderService");
@@ -20,6 +23,9 @@ function generateInternalOrderRef(): string {
   const random = Math.random().toString(36).substring(2, 8).toUpperCase();
   return `${prefix}-${random}`;
 }
+
+/** Черга колбеків оплати за номером замовлення (один процес Next.js). */
+const callbackQueue = new Map<string, Promise<unknown>>();
 
 export class OrderService {
   static async createOrder(input: OrderCreate) {
@@ -155,6 +161,29 @@ export class OrderService {
   }
 
   /**
+   * Оплатити неоплачене замовлення ще раз (кабінет або сторінка результату): та сама сесія WayForPay,
+   * що й при оформленні (для накладеного платежу — аванс). У тестовому режимі оплата зараховується одразу.
+   */
+  static async startRepayment(order: {
+    id: string; status: string; paymentStatus: string; paymentMethod: string; paymentPurpose: string | null;
+    deliveryStatus?: string | null; total: number; prepaymentAmount?: number | null;
+  }): Promise<{ testMode: true } | { testMode: false; payment: { url: string; formFields: unknown } }> {
+    if (!canPayOrder(order)) throw new ValidationError("Це замовлення не потребує оплати");
+    const amount = amountToPay(order);
+    const override = amount < order.total ? amount : undefined;
+
+    if (isMockPayments) {
+      await OrderService.applyMockPayment(order.id, override);
+      return { testMode: true };
+    }
+
+    const payment = await OrderService.createPaymentForOrder(order.id, override);
+    const formFields = payment ? (payment as unknown as Record<string, unknown>).formFields : null;
+    if (!payment || !formFields) throw new ValidationError("Онлайн-оплата тимчасово недоступна. Напишіть нам у Viber.");
+    return { testMode: false, payment: { url: payment.paymentUrl, formFields } };
+  }
+
+  /**
    * Create WayForPay payment session.
    * @param orderId - local order ID
    * @param overrideAmount - optional: pay this amount instead of order.total (for COD prepayment)
@@ -177,7 +206,8 @@ export class OrderService {
 
     const provider = getPaymentProvider("wayforpay");
 
-    const returnUrl = buildAbsoluteUrl(`/api/payment/return?order=${order.orderNumber}`);
+    // Токен у returnUrl: сторінка результату покаже кнопку «Оплатити» лише цьому покупцю
+    const returnUrl = buildAbsoluteUrl(`/api/payment/return?order=${encodeURIComponent(order.orderNumber)}&t=${orderToken(order.orderNumber)}`);
     const callbackUrl = buildAbsoluteUrl("/api/payment/callback");
 
     logger.info("Creating WayForPay session", {
@@ -281,7 +311,24 @@ export class OrderService {
     logger.info("Mock payment applied", { orderId: order.id, orderNumber: order.orderNumber, amount, status: newPaymentStatus });
   }
 
+  /**
+   * Колбеки одного замовлення обробляємо по черзі: WayForPay може надіслати «Declined» і «Approved»
+   * від різних сесій майже одночасно, і кожен має бачити стан після попереднього.
+   */
   static async handlePaymentCallback(rawBody: string, headers: Record<string, string>) {
+    let orderRef = "";
+    try { orderRef = String(JSON.parse(rawBody).orderReference || ""); } catch { /* перевірить адаптер */ }
+    const previous = callbackQueue.get(orderRef) ?? Promise.resolve();
+    const run = previous.catch(() => {}).then(() => OrderService.processPaymentCallback(rawBody, headers));
+    callbackQueue.set(orderRef, run);
+    try {
+      return await run;
+    } finally {
+      if (callbackQueue.get(orderRef) === run) callbackQueue.delete(orderRef);
+    }
+  }
+
+  private static async processPaymentCallback(rawBody: string, headers: Record<string, string>) {
     const provider = getPaymentProvider("wayforpay");
 
     const result = await provider.verifyCallback({ provider: "wayforpay", rawBody, headers });
@@ -381,47 +428,45 @@ export class OrderService {
         });
       });
     } else if (result.status === "failure") {
-      // Distinguish: refund after successful charge vs declined before charge
-      const wasPreviouslyCharged = ["paid", "partial_paid"].includes(order.paymentStatus);
       const isCodPrepayment = order.paymentPurpose === "cod_prepayment" || order.paymentMethod.includes("cod");
+      const decision = decideFailedCallback({
+        currentPaymentStatus: order.paymentStatus,
+        transactionStatus: result.transactionStatus,
+        isCodPrepayment,
+      });
 
-      let failStatus: string;
-      let failMessage: string;
-
-      if (wasPreviouslyCharged) {
-        // Refund/cancellation AFTER money was charged
-        failStatus = "refunded";
-        failMessage = isCodPrepayment ? "Аванс скасовано / кошти повернено" : "Кошти повернено";
-      } else {
-        // Declined BEFORE charge
-        failStatus = isCodPrepayment ? "prepayment_failed" : "failed";
-        failMessage = isCodPrepayment ? "Аванс не пройшов" : "Оплата не пройшла";
+      if (decision.action === "ignore") {
+        logger.info("Payment failure callback ignored", { orderId: order.id, orderNumber: order.orderNumber, transactionStatus: result.transactionStatus, reason: decision.reason });
+        return { accepted: true, orderNumber: result.orderNumber };
       }
 
-      await OrderRepository.updatePaymentStatus(order.id, { paymentStatus: failStatus });
+      await OrderRepository.updatePaymentStatus(order.id, { paymentStatus: decision.paymentStatus });
 
       // Status history
       try {
         await prisma.orderStatusHistory.create({
-          data: { orderId: order.id, source: "payment_callback", oldStatus: order.paymentStatus, newStatus: failStatus, message: failMessage },
+          data: { orderId: order.id, source: "payment_callback", oldStatus: order.paymentStatus, newStatus: decision.paymentStatus, message: decision.message },
         });
       } catch { /* non-critical */ }
 
-      // Sync to KeyCRM: reversal if already synced, create if not
+      // KeyCRM: справжнє повернення — сторно оплати; відмова до списання — оплата лишається «не оплачено»
+      // (покупець може оплатити ще раз), а замовлення без KeyCRM створюємо
       if (crmSyncEnabled) {
-        await OrderRepository.updateKeycrmSync(order.id, { keycrmSyncStatus: "pending" });
-        import("@/services/KeyCRMService").then(({ KeyCRMService }) => {
-          const service = new KeyCRMService();
-          if (order.keycrmOrderId) {
-            service.syncPaymentReversal(order.id).catch((e) => {
+        if (decision.action === "refund" && order.keycrmOrderId) {
+          await OrderRepository.updateKeycrmSync(order.id, { keycrmSyncStatus: "pending" });
+          import("@/services/KeyCRMService").then(({ KeyCRMService }) => {
+            new KeyCRMService().syncPaymentReversal(order.id).catch((e) => {
               logger.error("Reversal sync failed", { orderId: order.id, error: e instanceof Error ? e.message : String(e) });
             });
-          } else {
-            service.createOrder(order.id).catch((e) => {
+          });
+        } else if (!order.keycrmOrderId) {
+          await OrderRepository.updateKeycrmSync(order.id, { keycrmSyncStatus: "pending" });
+          import("@/services/KeyCRMService").then(({ KeyCRMService }) => {
+            new KeyCRMService().createOrder(order.id).catch((e) => {
               logger.error("CRM sync failed (unpaid)", { orderId: order.id, error: e instanceof Error ? e.message : String(e) });
             });
-          }
-        });
+          });
+        }
       }
     }
 

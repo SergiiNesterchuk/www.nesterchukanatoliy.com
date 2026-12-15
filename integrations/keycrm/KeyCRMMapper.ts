@@ -47,18 +47,22 @@ function stripUndefined<T extends Record<string, any>>(obj: T): T {
   return result;
 }
 
+/** Окремий отримувач — першим рядком, щоб менеджер не пропустив при створенні ТТН. */
+export function otherRecipientLine(order: Pick<LocalOrder, "recipientName" | "recipientPhone">): string | null {
+  if (!order.recipientName && !order.recipientPhone) return null;
+  const recipientPhone = order.recipientPhone ? normalizePhoneUA(order.recipientPhone) : "";
+  return `⚠️ ВІДПРАВИТИ ІНШІЙ ЛЮДИНІ (не покупцю): ${[order.recipientName, recipientPhone].filter(Boolean).join(", ")}`;
+}
+
 function buildDeliveryComment(order: LocalOrder): string {
   const parts: string[] = [];
+  const recipient = otherRecipientLine(order);
+  if (recipient) parts.push(recipient);
   parts.push(`Замовлення з сайту: ${order.orderNumber}`);
 
   // Delivery info
   const deliveryType = order.deliveryMethod === "nova_poshta_courier" ? "Адресна" : "Відділення/Поштомат";
   parts.push(`Доставка: Нова Пошта (${deliveryType})`);
-
-  if (order.recipientName || order.recipientPhone) {
-    const recipientPhone = order.recipientPhone ? normalizePhoneUA(order.recipientPhone) : "";
-    parts.push(`Отримувач (не покупець): ${[order.recipientName, recipientPhone].filter(Boolean).join(", ")}`);
-  }
 
   if (order.deliveryCity) parts.push(`Місто: ${order.deliveryCity}`);
 
@@ -88,6 +92,11 @@ function buildDeliveryComment(order: LocalOrder): string {
 }
 
 export class KeyCRMMapper {
+  /** Коментар менеджера: доставка, окремий отримувач, аванс, коментар клієнта. Базовий текст для всіх оновлень коментаря. */
+  static buildManagerComment(order: LocalOrder): string {
+    return buildDeliveryComment(order);
+  }
+
   static mapOrderToKeycrm(
     order: LocalOrder,
     sourceId: number

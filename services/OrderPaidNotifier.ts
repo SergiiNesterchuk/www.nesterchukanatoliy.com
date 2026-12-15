@@ -124,6 +124,31 @@ export async function notifyOrderPaid(orderId: string, paidAmount?: number): Pro
   }
 }
 
+/** Скільки часу після оплати ще досилати сповіщення, яке не дійшло (щоб не слати старі). */
+export const PAID_NOTIFY_RETRY_WINDOW_MS = 2 * 60 * 60 * 1000;
+
+/**
+ * Досилання сповіщень, що не дійшли (Telegram був недоступний): оплачені за останні 2 години
+ * замовлення без позначки paidNotifiedAt. Запускається фоново (instrumentation.ts).
+ */
+export async function retryUnsentPaidNotifications(now = new Date()): Promise<number> {
+  const since = new Date(now.getTime() - PAID_NOTIFY_RETRY_WINDOW_MS);
+  const events = await prisma.paymentEvent.findMany({
+    where: {
+      eventType: "success",
+      createdAt: { gte: since },
+      order: { paidNotifiedAt: null, paymentStatus: { in: PAID_STATUSES } },
+    },
+    orderBy: { createdAt: "asc" },
+    select: { orderId: true, amount: true },
+  });
+  const latest = new Map<string, number>();
+  for (const e of events) latest.set(e.orderId, e.amount);
+  for (const [orderId, amount] of latest) await notifyOrderPaid(orderId, amount);
+  if (latest.size > 0) logger.info("Retried unsent paid notifications", { count: latest.size });
+  return latest.size;
+}
+
 /** Початок поточної доби за Києвом (UTC Date). */
 function startOfKyivDay(now = new Date()): Date {
   const kyivDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Europe/Kyiv" }).format(now); // YYYY-MM-DD
