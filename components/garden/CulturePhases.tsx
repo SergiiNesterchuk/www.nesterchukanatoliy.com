@@ -70,7 +70,7 @@ export function CulturePhases({ culture, catalog }: { culture: CultureKey; catal
           <button key={s.id} type="button" role="tab" aria-selected={s.id === step.id} onClick={() => setActive(s.id)}
             className={cn("snap-start flex-shrink-0 w-40 rounded-xl border overflow-hidden text-left bg-white transition-shadow",
               s.id === step.id ? "ring-2 ring-green-600 border-green-600 shadow" : "hover:shadow-sm")}>
-            <img src={PHASES[s.phase].photo} alt="" className="w-full h-24 object-cover" />
+            <img src={PHASES[s.phase].photo} alt="" className="w-full aspect-[4/3] object-cover" />
             <div className="p-2">
               <div className="text-xs text-gray-400">Обробка {i + 1}{s.optional ? " · за бажанням" : ""}</div>
               <div className="text-sm font-semibold text-gray-900 leading-tight">{PHASES[s.phase].name}</div>
