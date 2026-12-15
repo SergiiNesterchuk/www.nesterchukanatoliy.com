@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">
+<rect width="480" height="360" fill="#f1f5f9"/>
+<path d="M30 250 C140 230 260 210 450 150" stroke="#7c5a3a" stroke-width="12" fill="none" stroke-linecap="round"/>
+<ellipse cx="120" cy="218" rx="9" ry="14" fill="#8b5e3c" transform="rotate(-25 120 218)"/><ellipse cx="220" cy="200" rx="9" ry="14" fill="#8b5e3c" transform="rotate(-25 220 200)"/><ellipse cx="320" cy="176" rx="9" ry="14" fill="#8b5e3c" transform="rotate(-25 320 176)"/><ellipse cx="410" cy="149" rx="9" ry="14" fill="#8b5e3c" transform="rotate(-25 410 149)"/>
+<rect x="0" y="312" width="480" height="48" fill="rgba(255,255,255,0.85)"/>
+<text x="240" y="335" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" text-anchor="middle" fill="#14532d">Спляча брунька</text>
+<text x="240" y="353" font-family="Arial, Helvetica, sans-serif" font-size="12" text-anchor="middle" fill="#92400e">Ілюстрація · фото буде пізніше</text>
+</svg>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="360" viewBox="0 0 480 360">
+<rect width="480" height="360" fill="#f0fdf4"/>
+<path d="M30 250 C140 230 260 210 450 150" stroke="#7c5a3a" stroke-width="12" fill="none" stroke-linecap="round"/>
+<ellipse cx="100" cy="186" rx="14" ry="30" fill="#22c55e" transform="rotate(-35 100 186)"/><line x1="126" y1="217" x2="126" y2="231" stroke="#7c5a3a" stroke-width="3"/><circle cx="126" cy="240" r="9" fill="#84cc16"/><ellipse cx="200" cy="168" rx="14" ry="30" fill="#22c55e" transform="rotate(-35 200 168)"/><line x1="226" y1="199" x2="226" y2="213" stroke="#7c5a3a" stroke-width="3"/><circle cx="226" cy="222" r="9" fill="#84cc16"/><ellipse cx="300" cy="144" rx="14" ry="30" fill="#22c55e" transform="rotate(-35 300 144)"/><line x1="326" y1="175" x2="326" y2="189" stroke="#7c5a3a" stroke-width="3"/><circle cx="326" cy="198" r="9" fill="#84cc16"/><ellipse cx="390" cy="117" rx="14" ry="30" fill="#22c55e" transform="rotate(-35 390 117)"/><line x1="416" y1="148" x2="416" y2="162" stroke="#7c5a3a" stroke-width="3"/><circle cx="416" cy="171" r="9" fill="#84cc16"/>
+<rect x="0" y="312" width="480" height="48" fill="rgba(255,255,255,0.85)"/>
+<text x="240" y="335" font-family="Arial, Helvetica, sans-serif" font-size="20" font-weight="700" text-anchor="middle" fill="#14532d">Зав'язь</text>
+<text x="240" y="353" font-family="Arial, Helvetica, sans-serif" font-size="12" text-anchor="middle" fill="#92400e">Ілюстрація · фото буде пізніше</text>
+</svg>
