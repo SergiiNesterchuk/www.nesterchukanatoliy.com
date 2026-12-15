@@ -2,6 +2,7 @@
  * Customer-facing order status labels (Ukrainian).
  * 3 separate status dimensions: order, payment, delivery.
  */
+import { cancelledDeliveryForCustomer } from "./delivery-status-rules";
 import { PUBLIC_STATUS_LABELS, mapKeycrmToPublicStatus, getPublicStatusLabel } from "./keycrm-status-map";
 
 // ---------------------------------------------------------------------------
@@ -80,12 +81,9 @@ export function customerTrackingNumber(order: { status: string; paymentStatus: s
 }
 
 /** Статус доставки для клієнта: до оплати — «Після оплати». */
-export function customerDeliveryStatus(order: { status: string; paymentStatus: string; deliveryStatus: string | null }): string {
-  // Скасоване замовлення: реальний стан посилки, якщо її відправляли, інакше доставки немає («—»)
-  if (order.status === "cancelled") {
-    const moved = ["shipped", "in_transit", "arrived", "delivered", "returned", "delivery_issue"].includes(order.deliveryStatus || "");
-    return moved ? order.deliveryStatus! : "none";
-  }
+export function customerDeliveryStatus(order: { status: string; paymentStatus: string; deliveryStatus: string | null; trackingNumber?: string | null }): string {
+  // Скасоване замовлення: реальний стан посилки, якщо була ТТН, інакше доставки немає («—»)
+  if (order.status === "cancelled") return cancelledDeliveryForCustomer(order.deliveryStatus, order.trackingNumber);
   if (order.status !== "completed" && !isPaymentReceived(order.paymentStatus)) return "awaiting_payment";
   return order.deliveryStatus || "pending";
 }

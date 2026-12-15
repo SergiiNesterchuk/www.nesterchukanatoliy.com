@@ -8,6 +8,7 @@ import { createLogger } from "@/shared/logger";
 import { getKeycrmStatusName, humanKeycrmStatusName, mapKeycrmToPublicStatusAsync, PUBLIC_STATUS_LABELS } from "@/shared/keycrm-status-map";
 import { KEYCRM_DATA_HISTORY_SOURCE } from "@/shared/order-statuses";
 import { isValidPhoneUA, normalizePhoneUA } from "@/shared/phone";
+import { nextDeliveryStatus } from "@/shared/delivery-status-rules";
 import { IntegrationLogRepository } from "@/repositories/IntegrationLogRepository";
 
 const logger = createLogger("KeyCRM:OrderSync");
@@ -381,14 +382,8 @@ function mapDeliveryStatus(raw: string): string | null {
   return null;
 }
 
-const DELIVERY_ORDER = ["pending", "preparing", "shipped", "in_transit", "arrived", "delivered"];
-
-function deliveryRank(status: string): number {
-  const index = DELIVERY_ORDER.indexOf(status);
-  return index === -1 ? 0 : index;
-}
-
 const DELIVERY_HISTORY_MAP: Record<string, string> = {
+  pending: "Замовлення ще не відправлено",
   preparing: "Замовлення готується до відправки",
   shipped: "Замовлення відправлено",
   in_transit: "Замовлення в дорозі",
@@ -408,38 +403,37 @@ function syncDeliveryAndTracking(
   const oldDelivery = order.deliveryStatus || "pending";
   const keycrmStatusName = (updateData.keycrmStatusName as string | undefined) ?? order.keycrmStatusName ?? "";
 
-  // 1. Map delivery status from KeyCRM: поле доставки, інакше назва статусу («У дорозі», «Доставлено»)
-  const mappedDelivery = mapDeliveryStatus(extracted.deliveryStatusRaw) || mapDeliveryStatus(keycrmStatusName);
-  let newDelivery: string | null = null;
-  if (mappedDelivery && mappedDelivery !== oldDelivery) newDelivery = mappedDelivery;
-
-  // 2. Infer from order status
-  if (!newDelivery) {
-    if (effectiveStatus === "delivery" && oldDelivery === "pending") newDelivery = "shipped";
-    if (effectiveStatus === "completed" && oldDelivery !== "delivered") newDelivery = "delivered";
-  }
-
-  // Статус доставки не знижуємо (напр. «Доставлено» → «Відправлено»); повернення/проблема — завжди
-  if (newDelivery && !["returned", "delivery_issue"].includes(newDelivery) && !["returned", "delivery_issue"].includes(oldDelivery)
-    && deliveryRank(newDelivery) <= deliveryRank(oldDelivery)) {
-    newDelivery = null;
-  }
-
-  // 3. Tracking — NEVER null out existing TTN (API may just not include it)
+  // 1. Tracking — NEVER null out existing TTN (API may just not include it)
   const { trackingCode } = extracted;
   let trackingChanged = false;
   if (trackingCode && trackingCode !== order.trackingNumber) {
     updateData.trackingNumber = trackingCode;
     trackingChanged = true;
-    if (!newDelivery && (oldDelivery === "pending" || !order.deliveryStatus)) newDelivery = "shipped";
     logger.info("tracking extracted", { orderId: order.id, orderNumber: order.orderNumber, trackingCode, old: order.trackingNumber });
   }
+
+  // 2. Статус доставки за змішаним правилом (shared/delivery-status-rules): з ТТН — з Нової Пошти без відкату,
+  // без ТТН — за статусом замовлення, включно з поверненням назад
+  const newDelivery = nextDeliveryStatus({
+    oldDelivery,
+    hadTracking: !!order.trackingNumber,
+    newTrackingCode: trackingCode || null,
+    trackingChanged,
+    npStatus: mapDeliveryStatus(extracted.deliveryStatusRaw),
+    statusNameStatus: mapDeliveryStatus(keycrmStatusName),
+    orderStatus: effectiveStatus,
+  });
 
   // 4. Apply delivery status
   if (newDelivery) {
     updateData.deliveryStatus = newDelivery;
     if (newDelivery === "shipped" && !order.shippedAt) updateData.shippedAt = new Date();
     if (newDelivery === "delivered" && !order.deliveredAt) updateData.deliveredAt = new Date();
+    // Відкат без ТТН: посилки немає — прибираємо дати відправки/доставки
+    if (!order.trackingNumber && !trackingCode) {
+      if (newDelivery === "pending") { updateData.shippedAt = null; updateData.deliveredAt = null; }
+      else if (newDelivery !== "delivered") updateData.deliveredAt = null;
+    }
 
     let message = DELIVERY_HISTORY_MAP[newDelivery] || `Статус доставки: ${newDelivery}`;
     if (trackingChanged && trackingCode && (newDelivery === "shipped" || newDelivery === "preparing")) {
