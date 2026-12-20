@@ -4,10 +4,12 @@
  *  - черга листів «товар з'явився» в межах денного ліміту Resend (щогодини);
  *  - досилання повідомлень про оплату в Telegram, якщо відправка не вдалась (кожні 5 хв);
  *  - повтор відправки замовлень у KeyCRM (кожні 2 хв);
+ *  - звірка «оплачено на сайті ↔ оплата в KeyCRM» зі сповіщенням у Telegram (кожні 10 хв);
  *  - звірка активних замовлень з KeyCRM на сайт: статус, ТТН, оплата, дані (кожні 10 хв, лише читання).
  */
 const CRM_RETRY_INTERVAL_MS = 2 * 60 * 1000;
 const CRM_PULL_INTERVAL_MS = 10 * 60 * 1000;
+const PAYMENT_RECONCILE_INTERVAL_MS = 10 * 60 * 1000;
 
 const STOCK_QUEUE_INTERVAL_MS = 60 * 60 * 1000;
 
@@ -36,6 +38,22 @@ export async function register() {
 
   setInterval(tick, CRM_RETRY_INTERVAL_MS).unref();
   logger.info("CRM retry worker started", { intervalMs: CRM_RETRY_INTERVAL_MS });
+
+  const { reconcilePaidOrders } = await import("@/services/PaymentCrmReconciler");
+  let reconciling = false;
+  const reconcileTick = async () => {
+    if (reconciling) return;
+    reconciling = true;
+    try {
+      await reconcilePaidOrders();
+    } catch (error) {
+      logger.error("Paid orders reconcile tick failed", { error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      reconciling = false;
+    }
+  };
+  setInterval(reconcileTick, PAYMENT_RECONCILE_INTERVAL_MS).unref();
+  logger.info("Paid orders reconcile worker started", { intervalMs: PAYMENT_RECONCILE_INTERVAL_MS });
 
   if (process.env.KEYCRM_STATUS_SYNC_ENABLED === "false") return;
   const { pullActiveOrdersFromKeycrm } = await import("@/services/KeyCRMOrderSync");

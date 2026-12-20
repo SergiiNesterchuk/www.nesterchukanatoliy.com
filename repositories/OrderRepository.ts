@@ -107,16 +107,16 @@ export class OrderRepository {
   }
 
   /**
-   * Кандидати на автоматичний повтор синхронізації KeyCRM: свіжі (до 2 діб, але не раніше
+   * Кандидати на автоматичний повтор синхронізації KeyCRM: свіжі (до windowDays діб, але не раніше
    * CRM_AUTO_RETRY_SINCE) замовлення
    * з помилкою, завислі в pending/creating або «синхронізовані» з попередженням.
-   * Паузу між спробами відфільтровує KeyCRMService.processPendingSyncs.
+   * Паузу між спробами і окремі ліміти для оплачених/неоплачених відфільтровує KeyCRMService.processPendingSyncs.
    */
-  static async findPendingSync(maxRetries: number) {
+  static async findPendingSync(maxRetries: number, windowDays = 2) {
     const now = Date.now();
     return prisma.order.findMany({
       where: {
-        createdAt: { gte: new Date(Math.max(now - 2 * 24 * 60 * 60 * 1000, CRM_AUTO_RETRY_SINCE.getTime())) },
+        createdAt: { gte: new Date(Math.max(now - windowDays * 24 * 60 * 60 * 1000, CRM_AUTO_RETRY_SINCE.getTime())) },
         keycrmSyncResolvedAt: null,
         keycrmSyncRetries: { lt: maxRetries },
         OR: [
@@ -127,8 +127,24 @@ export class OrderRepository {
         ],
       },
       orderBy: { updatedAt: "asc" },
-      take: 50,
+      take: 100,
     });
+  }
+
+  /** Час останнього запиту в KeyCRM щодо кожного замовлення (= остання спроба синхронізації). */
+  static async lastKeycrmAttempts(orderIds: string[], sinceDays = 8): Promise<Map<string, Date>> {
+    if (orderIds.length === 0) return new Map();
+    const rows = await prisma.integrationLog.groupBy({
+      by: ["entityId"],
+      where: {
+        integration: "keycrm",
+        direction: "outbound",
+        entityId: { in: orderIds },
+        createdAt: { gte: new Date(Date.now() - sinceDays * 24 * 60 * 60 * 1000) },
+      },
+      _max: { createdAt: true },
+    });
+    return new Map(rows.filter((r) => r.entityId && r._max.createdAt).map((r) => [r.entityId!, r._max.createdAt!]));
   }
 
   static async findMany(options: { page?: number; limit?: number; status?: string }) {

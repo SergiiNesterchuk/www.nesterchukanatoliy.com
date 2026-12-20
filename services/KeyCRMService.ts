@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { KeyCRMClient } from "@/integrations/keycrm/KeyCRMClient";
 import { KeyCRMMapper } from "@/integrations/keycrm/KeyCRMMapper";
 import type { KeyCRMOrderResponse, KeyCRMBuyerResponse } from "@/integrations/keycrm/types";
@@ -6,6 +7,10 @@ import { RetryableSyncError, FatalSyncError, IntegrationError } from "@/shared/e
 import { createLogger } from "@/shared/logger";
 import { prisma } from "@/shared/db";
 import { notifyCrmSyncFailed } from "@/services/AlertService";
+import {
+  MAX_PAYMENT_SYNC_RETRIES, PAYMENT_RETRY_WINDOW_DAYS, SITE_PAID_STATUSES,
+  decidePaymentWrite, expectedPaidUAH, isRetryDue, summarizeKeycrmPayments,
+} from "@/shared/payment-crm-rules";
 
 const logger = createLogger("KeyCRMService");
 
@@ -15,7 +20,31 @@ export const MAX_SYNC_RETRIES = 8;
 const CREATE_LOCK_MS = 2 * 60 * 1000;
 const CANCELED_PAYMENT_STATUSES = ["canceled", "cancelled"];
 
-type KeyCRMPayment = { id: number; status: string; amount?: number; payment_method_id?: number; payment_method?: string };
+type KeyCRMPayment = { id: number; status: string; amount?: number; payment_method_id?: number; payment_method?: string; description?: string | null };
+type KeyCRMOrderWithPayments = { payments?: KeyCRMPayment[]; status_group_id?: number | null };
+
+/** Префікс помилки, коли сайт свідомо не пише в KeyCRM і чекає людину (автоповтори зупинено). */
+export const MANUAL_ACTION_PREFIX = "Потрібна ручна дія:";
+
+/**
+ * Одна синхронізація оплати на замовлення за раз (колбек WayForPay, автоповтор і звірка можуть збігтись):
+ * інакше два процеси побачать «оплати немає» і обидва її додадуть.
+ */
+const paymentSyncLocks = new Map<string, Promise<unknown>>();
+/** Які замки тримає поточний ланцюжок викликів (createOrder → синхронізація оплати не має чекати сама на себе). */
+const heldPaymentLocks = new AsyncLocalStorage<Set<string>>();
+async function withPaymentLock<T>(orderId: string, fn: () => Promise<T>): Promise<T> {
+  const held = heldPaymentLocks.getStore();
+  if (held?.has(orderId)) return fn();
+  const previous = paymentSyncLocks.get(orderId) ?? Promise.resolve();
+  const run = previous.catch(() => {}).then(() => heldPaymentLocks.run(new Set([...(held || []), orderId]), fn));
+  paymentSyncLocks.set(orderId, run);
+  try {
+    return await run;
+  } finally {
+    if (paymentSyncLocks.get(orderId) === run) paymentSyncLocks.delete(orderId);
+  }
+}
 
 export class KeyCRMService {
   private client: KeyCRMClient;
@@ -63,11 +92,11 @@ export class KeyCRMService {
    * GET замовлення з оплатами. KeyCRM інколи віддає 404 протягом кількох секунд після POST /order
    * (запис ще не доступний для читання), тож на 404 перепитуємо з наростаючою паузою (~19 с сумарно).
    */
-  private async getOrderWithPayments(keycrmOrderId: string | number, orderId: string): Promise<{ payments?: KeyCRMPayment[] }> {
+  private async getOrderWithPayments(keycrmOrderId: string | number, orderId: string): Promise<KeyCRMOrderWithPayments> {
     const delaysMs = [1000, 2000, 3000, 5000, 8000];
     for (let attempt = 0; ; attempt++) {
       try {
-        return await this.client.request<{ payments?: KeyCRMPayment[] }>(
+        return await this.client.request<KeyCRMOrderWithPayments>(
           "GET",
           `/order/${keycrmOrderId}?include=payments`,
           undefined, "order", orderId
@@ -283,6 +312,32 @@ export class KeyCRMService {
    * існуюче з not_paid оплатою, вже оплачене (idempotency).
    */
   async syncPaymentToKeyCRM(orderId: string): Promise<void> {
+    return withPaymentLock(orderId, () => this.syncPaymentToKeyCRMUnlocked(orderId));
+  }
+
+  /**
+   * Сайт не пише оплату в KeyCRM, якщо це небезпечно (замовлення там скасоване або нашу оплату скасували):
+   * зупиняємо автоповтори і кличемо людину. Повертає true, якщо писати не можна.
+   */
+  private async stopForManualAction(
+    order: { id: string; total: number; prepaymentAmount: number | null; paymentPurpose: string | null; paymentStatus: string; externalPaymentId: string | null },
+    keycrmOrderId: string,
+    keycrmOrder: KeyCRMOrderWithPayments
+  ): Promise<boolean> {
+    const decision = decidePaymentWrite(summarizeKeycrmPayments(keycrmOrder, order.externalPaymentId), expectedPaidUAH(order));
+    if (decision.action !== "manual") return false;
+    logger.warn("Оплату в KeyCRM не дописуємо — потрібна людина", { orderId: order.id, keycrmOrderId, reason: decision.reason });
+    await OrderRepository.updateKeycrmSync(order.id, {
+      keycrmSyncStatus: "failed",
+      keycrmSyncError: `${MANUAL_ACTION_PREFIX} ${decision.reason} (KeyCRM #${keycrmOrderId})`.substring(0, 500),
+    });
+    await prisma.order.update({ where: { id: order.id }, data: { keycrmSyncRetries: MAX_PAYMENT_SYNC_RETRIES } });
+    const { notifyPaidOrderCrmProblem } = await import("@/services/PaymentCrmAlert");
+    await notifyPaidOrderCrmProblem(order.id, { kind: "manual", reason: decision.reason });
+    return true;
+  }
+
+  private async syncPaymentToKeyCRMUnlocked(orderId: string): Promise<void> {
     const order = await OrderRepository.findById(orderId);
     if (!order) {
       logger.error("syncPaymentToKeyCRM: замовлення не знайдено", { orderId });
@@ -329,6 +384,9 @@ export class KeyCRMService {
       // Якщо KeyCRM не віддає замовлення — не прикріплюємо оплату наосліп (теж буде 404), а йдемо на повтор
       const keycrmOrder = await this.getOrderWithPayments(keycrmOrderId, orderId);
       const payments = this.activePayments(keycrmOrder.payments);
+
+      // Замовлення скасоване в KeyCRM або нашу оплату там скасували — не пишемо, кличемо людину
+      if (!payments.some((p) => p.status === "paid") && await this.stopForManualAction(order, keycrmOrderId, keycrmOrder)) return;
 
       // Case D: вже є paid оплата → пропуск
       const paidPayment = payments.find((p) => p.status === "paid");
@@ -429,6 +487,12 @@ export class KeyCRMService {
       // Якщо order ще не в KeyCRM (або саме створюється) — через загальний flow
       return this.syncPaymentToKeyCRM(orderId);
     }
+    return withPaymentLock(orderId, () => this.syncCodPrepaymentUnlocked(orderId));
+  }
+
+  private async syncCodPrepaymentUnlocked(orderId: string): Promise<void> {
+    const order = await OrderRepository.findById(orderId);
+    if (!order || !order.keycrmOrderId) return;
 
     const orderNum = order.publicOrderNumber || order.orderNumber;
     const prepaymentUAH = (order.prepaymentAmount || 0) / 100;
@@ -447,6 +511,9 @@ export class KeyCRMService {
       const keycrmOrder = await this.getOrderWithPayments(order.keycrmOrderId, orderId);
 
       const payments = this.activePayments(keycrmOrder.payments);
+      const prepaymentAlreadyPaid = payments.some((p) => p.payment_method_id === prepaymentMethodId && p.status === "paid");
+      if (SITE_PAID_STATUSES.includes(order.paymentStatus) && !prepaymentAlreadyPaid
+        && await this.stopForManualAction(order, order.keycrmOrderId, keycrmOrder)) return;
       const existingPrepayment = payments.find((p) => p.payment_method_id === prepaymentMethodId);
       const existingRemainder = payments.find((p) => p.payment_method_id === codMethodId);
 
@@ -679,10 +746,19 @@ export class KeyCRMService {
     }
 
     const service = new KeyCRMService();
-    const now = Date.now();
-    const candidates = await OrderRepository.findPendingSync(MAX_SYNC_RETRIES);
+    const now = new Date();
+    // Оплачені доводимо довше (до PAYMENT_RETRY_WINDOW_DAYS діб, паузи до доби), решту — як раніше
+    const candidates = (await OrderRepository.findPendingSync(MAX_PAYMENT_SYNC_RETRIES, PAYMENT_RETRY_WINDOW_DAYS))
+      .filter((o) => isPaidOnSite(o)
+        ? !o.keycrmSyncError?.startsWith(MANUAL_ACTION_PREFIX)
+        : o.keycrmSyncRetries < MAX_SYNC_RETRIES && now.getTime() - new Date(o.createdAt).getTime() <= 2 * 24 * 60 * 60 * 1000);
+    // Пауза рахується від останнього запиту в KeyCRM, а не від updatedAt: фонова звірка оновлює замовлення
+    // кожні кілька хвилин, і довгі паузи інакше ніколи б не настали
+    const lastAttempts = await OrderRepository.lastKeycrmAttempts(candidates.map((o) => o.id));
     const due = candidates
-      .filter((o) => now - new Date(o.updatedAt).getTime() >= retryDelayMs(o.keycrmSyncRetries))
+      .filter((o) => isPaidOnSite(o)
+        ? isRetryDue(o.keycrmSyncRetries, lastAttempts.get(o.id) ?? null, now)
+        : now.getTime() - new Date(o.updatedAt).getTime() >= retryDelayMs(o.keycrmSyncRetries))
       .slice(0, 10);
 
     let succeeded = 0;
@@ -702,16 +778,24 @@ export class KeyCRMService {
         await prisma.order.update({ where: { id: order.id }, data: { keycrmSyncRetries: { increment: 1 } } });
         after = await OrderRepository.findById(order.id);
       }
+      if (!after || after.keycrmSyncError?.startsWith(MANUAL_ACTION_PREFIX)) continue; // уже сповістили
 
-      if (after && after.keycrmSyncRetries >= MAX_SYNC_RETRIES) {
-        const orderNum = after.publicOrderNumber || after.orderNumber;
-        await notifyCrmSyncFailed({
-          orderId: after.id,
-          orderNumber: orderNum,
-          keycrmOrderId: after.keycrmOrderId,
-          reason: result.error || after.keycrmSyncError || "невідома помилка",
-          attempts: after.keycrmSyncRetries,
-        });
+      const limit = isPaidOnSite(after) ? MAX_PAYMENT_SYNC_RETRIES : MAX_SYNC_RETRIES;
+      if (after.keycrmSyncRetries >= limit) {
+        const reason = result.error || after.keycrmSyncError || "невідома помилка";
+        if (isPaidOnSite(after)) {
+          const { notifyPaidOrderCrmProblem } = await import("@/services/PaymentCrmAlert");
+          await notifyPaidOrderCrmProblem(after.id, { kind: "retries_exhausted", reason, attempts: after.keycrmSyncRetries });
+        } else {
+          const orderNum = after.publicOrderNumber || after.orderNumber;
+          await notifyCrmSyncFailed({
+            orderId: after.id,
+            orderNumber: orderNum,
+            keycrmOrderId: after.keycrmOrderId,
+            reason,
+            attempts: after.keycrmSyncRetries,
+          });
+        }
       }
     }
 
@@ -721,6 +805,10 @@ export class KeyCRMService {
 
     return { processed: due.length, succeeded, failed };
   }
+}
+
+function isPaidOnSite(order: { paymentStatus: string }): boolean {
+  return SITE_PAID_STATUSES.includes(order.paymentStatus);
 }
 
 function isNotFound(e: unknown): boolean {
