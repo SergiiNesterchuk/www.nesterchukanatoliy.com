@@ -6,8 +6,6 @@ import {
   buildBankUrl,
   buildNbuPayload,
   buildNbuUrl,
-  buildPurpose,
-  cleanOrderRef,
   detectPhonePlatform,
 } from "@/shared/bank-requisites";
 
@@ -27,52 +25,42 @@ test("контрольна сума IBAN правильна (mod 97 = 1)", () =>
   assert.equal(BigInt(digits) % BigInt(97), BigInt(1));
 });
 
-test("посилання НБУ без номера замовлення збігається з уже перевіреним", () => {
+test("посилання НБУ збігається з уже перевіреним", () => {
   assert.equal(
     buildNbuUrl(),
     "https://bank.gov.ua/qr/QkNECjAwMgoxClVDVAoK0KTQntCfINCd0LXRgdGC0LXRgNGH0YPQuiDQkNC90LDRgtC-0LvRltC5INCT0YDQuNCz0L7RgNC-0LLQuNGHClVBNzAzMjIwMDEwMDAwMDI2MDAzMzcwMDY3NTA0CgoyNjE0ODEwODkzCgoK0J7Qv9C70LDRgtCwINC30LAg0YLQvtCy0LDRgAo"
   );
 });
 
-test("номер замовлення потрапляє лише в призначення", () => {
-  const lines = decode(buildNbuPayload("K-5594")).split("\n");
+test("структура платежу: реквізити на своїх місцях, без суми", () => {
+  const lines = decode(buildNbuPayload()).split("\n");
   assert.equal(lines.length, 13);
-  assert.equal(lines[6], BANK_REQUISITES.iban);
+  assert.equal(lines[5], "ФОП Нестерчук Анатолій Григорович");
+  assert.equal(lines[6], "UA703220010000026003370067504");
   assert.equal(lines[7], "");
-  assert.equal(lines[11], "Оплата за товар, замовлення K-5594");
-});
-
-test("введене значення не може змінити інші поля платежу", () => {
-  const hostile = "1\nUA00\nUAH999;package=evil;#Intent&<b>";
-  assert.match(cleanOrderRef(hostile), /^[0-9A-Za-z-]+$/);
-  const lines = decode(buildNbuPayload(hostile)).split("\n");
-  assert.equal(lines.length, 13);
-  assert.equal(lines[6], BANK_REQUISITES.iban);
-  assert.equal(lines[7], "");
-  assert.equal(buildPurpose(" № "), "Оплата за товар");
-  // Обмеження НБУ для версії 002: закодовані дані — до 475 байтів
-  assert.ok(buildNbuPayload("Ї".repeat(500)).length <= 475);
+  assert.equal(lines[8], "2614810893");
+  assert.equal(lines[11], "Оплата за товар");
 });
 
 test("кнопка відкриває саме вибраний банк", () => {
   const byId = (id: string) => BANK_APPS.find((b) => b.id === id)!;
   assert.equal(
-    buildBankUrl(byId("privat24"), "ios", "", FALLBACK),
+    buildBankUrl(byId("privat24"), "ios", FALLBACK),
     `https://www.privat24.ua/rd/send_qr/nbu/${buildNbuPayload()}`
   );
-  assert.equal(buildBankUrl(byId("monobank"), "ios", "", FALLBACK), `https://mbnk.app/qr/${buildNbuPayload()}`);
+  assert.equal(buildBankUrl(byId("monobank"), "ios", FALLBACK), `https://mbnk.app/qr/${buildNbuPayload()}`);
   assert.equal(
-    buildBankUrl(byId("monobank"), "android", "", FALLBACK),
+    buildBankUrl(byId("monobank"), "android", FALLBACK),
     `intent://bank.gov.ua/qr/${buildNbuPayload()}#Intent;scheme=https;package=com.ftband.mono;S.browser_fallback_url=https%3A%2F%2Fnesterchukanatoliy.com%2Foplata%23rekvizyty;end`
   );
-  assert.equal(buildBankUrl(byId("pumb"), "ios", "", FALLBACK), null);
+  assert.equal(buildBankUrl(byId("pumb"), "ios", FALLBACK), null);
 });
 
-test("номер замовлення є в посиланні кожного банку на обох платформах", () => {
-  const payload = buildNbuPayload("K-5594");
+test("посилання кожного банку на обох платформах містить ті самі реквізити", () => {
+  const payload = buildNbuPayload();
   for (const platform of ["ios", "android"] as const) {
     for (const bank of BANK_APPS) {
-      const url = buildBankUrl(bank, platform, "K-5594", FALLBACK);
+      const url = buildBankUrl(bank, platform, FALLBACK);
       if (url) assert.ok(url.includes(payload), `${bank.id} ${platform}`);
     }
   }

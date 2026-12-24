@@ -15,21 +15,6 @@ export const BANK_REQUISITES = {
 } as const;
 
 const NBU_QR_HOST_PATH = "bank.gov.ua/qr/";
-export const ORDER_REF_MAX_LENGTH = 20;
-
-/**
- * Номер замовлення, який покупець вводить сам: лише літери, цифри й дефіс.
- * Усе інше (пробіли, переноси рядків, "№") відкидається — так введене значення
- * не може додати чи змінити інші поля платежу.
- */
-export function cleanOrderRef(raw: string): string {
-  return raw.replace(/[^0-9A-Za-zА-Яа-яІіЇїЄєҐґ-]/g, "").slice(0, ORDER_REF_MAX_LENGTH);
-}
-
-export function buildPurpose(orderRef = ""): string {
-  const ref = cleanOrderRef(orderRef);
-  return ref ? `${BANK_REQUISITES.purpose}, замовлення ${ref}` : BANK_REQUISITES.purpose;
-}
 
 function toBase64Url(text: string): string {
   const binary = Array.from(new TextEncoder().encode(text), (b) => String.fromCharCode(b)).join("");
@@ -37,7 +22,7 @@ function toBase64Url(text: string): string {
 }
 
 /** Закодовані реквізити без суми: суму покупець вводить у банку сам. */
-export function buildNbuPayload(orderRef = ""): string {
+export function buildNbuPayload(): string {
   return toBase64Url([
     "BCD", "002", "1", "UCT", "",
     BANK_REQUISITES.recipient,
@@ -45,14 +30,14 @@ export function buildNbuPayload(orderRef = ""): string {
     "", // сума
     BANK_REQUISITES.taxId,
     "", "",
-    buildPurpose(orderRef),
+    BANK_REQUISITES.purpose,
     "",
   ].join("\n"));
 }
 
 /** Універсальне посилання НБУ: який банк відкрити, вирішує телефон. */
-export function buildNbuUrl(orderRef = ""): string {
-  return `https://${NBU_QR_HOST_PATH}${buildNbuPayload(orderRef)}`;
+export function buildNbuUrl(): string {
+  return `https://${NBU_QR_HOST_PATH}${buildNbuPayload()}`;
 }
 
 export type PhonePlatform = "ios" | "android";
@@ -80,7 +65,7 @@ export interface BankApp {
  * він таких посилань не приймає.
  */
 export const BANK_APPS: readonly BankApp[] = [
-  { id: "privat24", name: "Приват24", primary: true, bg: "#013f58", fg: "#ffffff", iosPrefix: "https://www.privat24.ua/rd/send_qr/nbu/", androidPackage: "ua.privatbank.ap24" },
+  { id: "privat24", name: "Приват24", primary: true, bg: "#36892a", fg: "#ffffff", iosPrefix: "https://www.privat24.ua/rd/send_qr/nbu/", androidPackage: "ua.privatbank.ap24" },
   { id: "monobank", name: "monobank", primary: true, bg: "#000000", fg: "#ffffff", iosPrefix: "https://mbnk.app/qr/", androidPackage: "com.ftband.mono" },
   { id: "raiffeisen", name: "Райффайзен Банк", bg: "#ffe700", fg: "#000000", iosPrefix: "https://my-raif.apps.raiffeisen.ua/qr?payload=", androidPackage: "ua.raiffeisen.myraif" },
   { id: "abank", name: "А-Банк", bg: "#00d352", fg: "#000000", iosPrefix: "abank24://bank.gov.ua/qr/", androidPackage: "ua.com.abank" },
@@ -104,10 +89,9 @@ export function detectPhonePlatform(userAgent: string): PhonePlatform | null {
 export function buildBankUrl(
   bank: BankApp,
   platform: PhonePlatform,
-  orderRef: string,
   fallbackUrl: string
 ): string | null {
-  const payload = buildNbuPayload(orderRef);
+  const payload = buildNbuPayload();
   if (platform === "ios") return bank.iosPrefix ? `${bank.iosPrefix}${payload}` : null;
   if (!bank.androidPackage) return null;
   return `intent://${NBU_QR_HOST_PATH}${payload}#Intent;scheme=https;package=${bank.androidPackage};`
