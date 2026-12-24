@@ -173,6 +173,8 @@ Not just `host:port`. Use Railway variable reference `${{Postgres.DATABASE_PUBLI
 
 **How to enable COD:** Admin → Оплата → `cod_cash_on_delivery` → toggle Увімкнено → Save
 
+**Оплата на рахунок (Viber):** `/oplata` — статична сторінка з реквізитами ФОП і кнопками банків, не пов'язана з checkout. Реквізити: `shared/bank-requisites.ts` (IBAN) і `CONTACT` у `shared/constants.ts` (отримувач, ІПН). **При зміні реквізитів** також перегенерувати `public/oplata-qr.png` і оновити `tests/bank-requisites.test.ts`. Адреса `/oplata` перекриває однойменний slug товару, категорії чи сторінки.
+
 **Payment statuses:**
 
 | Status | Meaning |
