@@ -38,7 +38,7 @@ export function PaymentDetails({ platform, fallbackUrl }: { platform: PhonePlatf
 
   return (
     <div className="space-y-6 text-lg text-gray-900">
-      <div className="bg-white rounded-xl border p-4">
+      <div className="bg-white rounded-xl border border-gray-300 p-4">
         <div className="text-base text-gray-600">Отримувач</div>
         <div className="font-semibold">{recipient}</div>
         <div className="text-base text-gray-600 mt-2">IBAN</div>
@@ -67,7 +67,7 @@ export function PaymentDetails({ platform, fallbackUrl }: { platform: PhonePlatf
           <h2 className="text-2xl font-bold mb-1">Скануйте код у застосунку банку</h2>
           <p className="mb-4">Реквізити заповняться самі. Вам треба ввести лише суму.</p>
           {/* eslint-disable-next-line @next/next/no-img-element -- QR-код віддаємо без перестискання */}
-          <img src="/oplata-qr.png" alt="QR-код з реквізитами для оплати" width={260} height={260} className="border rounded-xl" />
+          <img src="/oplata-qr.png" alt="QR-код з реквізитами для оплати" width={260} height={260} className="border border-gray-300 rounded-xl" />
           {orderRef && <p className="mt-2">Номера замовлення в коді немає, допишіть його в банку.</p>}
         </section>
       )}
@@ -92,9 +92,9 @@ export function PaymentDetails({ platform, fallbackUrl }: { platform: PhonePlatf
       </section>
 
       <section id="rekvizyty" className="scroll-mt-24">
-        <h2 className="text-2xl font-bold mb-1">Банк не відкрився?</h2>
-        <p className="mb-4">Скопіюйте реквізити і вставте їх у своєму банку.</p>
-        <div className="bg-white rounded-xl border divide-y">
+        <h2 className="text-2xl font-bold mb-1">{platform ? "Банк не відкрився?" : "Або скопіюйте реквізити"}</h2>
+        <p className="mb-4">{platform ? "Скопіюйте реквізити і вставте їх у своєму банку." : "Вставте їх у своєму банку."}</p>
+        <div className="bg-white rounded-xl border border-gray-300 divide-y divide-gray-300">
           <CopyField label="IBAN" value={iban} />
           <CopyField label="Отримувач" value={recipient} />
           <CopyField label="ІПН/ЄДРПОУ" value={taxId} />
