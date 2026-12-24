@@ -34,16 +34,9 @@ export function PaymentDetails({ platform, fallbackUrl }: { platform: PhonePlatf
 
   return (
     <div className="space-y-6 text-lg text-gray-900">
-      <div className="bg-white rounded-xl border border-gray-300 p-4">
-        <div className="text-base text-gray-600">Отримувач</div>
-        <div className="font-semibold">{recipient}</div>
-        <div className="text-base text-gray-600 mt-2">IBAN</div>
-        <div className="font-semibold break-all">{iban}</div>
-      </div>
-
       {platform ? (
         <section>
-          <h2 className="text-2xl font-bold mb-1">1. Натисніть на свій банк</h2>
+          <h2 className="text-2xl font-bold mb-1">1. Оберіть свій банк</h2>
           <p className="mb-4">Реквізити і призначення «{purpose}» заповняться самі. Вам треба ввести лише суму.</p>
           <div className="space-y-3">
             {bankLinks.filter(({ bank }) => bank.primary).map(bankButton)}
@@ -77,7 +70,7 @@ export function PaymentDetails({ platform, fallbackUrl }: { platform: PhonePlatf
       </section>
 
       <section id="rekvizyty" className="scroll-mt-24">
-        <h2 className="text-2xl font-bold mb-1">{platform ? "Банк не відкрився?" : "Або скопіюйте реквізити"}</h2>
+        <h2 className="text-2xl font-bold mb-1">{platform ? "Немає вашого банку чи він не відкрився?" : "Або скопіюйте реквізити"}</h2>
         <p className="mb-4">{platform ? "Скопіюйте реквізити і вставте їх у своєму банку." : "Вставте їх у своєму банку."}</p>
         <div className="bg-white rounded-xl border border-gray-300 divide-y divide-gray-300">
           <CopyField label="IBAN" value={iban} />
