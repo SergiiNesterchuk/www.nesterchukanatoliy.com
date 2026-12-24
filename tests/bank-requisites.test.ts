@@ -68,6 +68,16 @@ test("кнопка відкриває саме вибраний банк", () =>
   assert.equal(buildBankUrl(byId("pumb"), "ios", "", FALLBACK), null);
 });
 
+test("номер замовлення є в посиланні кожного банку на обох платформах", () => {
+  const payload = buildNbuPayload("K-5594");
+  for (const platform of ["ios", "android"] as const) {
+    for (const bank of BANK_APPS) {
+      const url = buildBankUrl(bank, platform, "K-5594", FALLBACK);
+      if (url) assert.ok(url.includes(payload), `${bank.id} ${platform}`);
+    }
+  }
+});
+
 test("тип телефону визначається за браузером", () => {
   assert.equal(detectPhonePlatform("Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X)"), "ios");
   assert.equal(detectPhonePlatform("Mozilla/5.0 (Linux; Android 15; Pixel 8)"), "android");

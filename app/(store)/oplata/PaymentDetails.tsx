@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CONTACT } from "@/shared/constants";
 import {
   BANK_APPS,
   BANK_REQUISITES,
@@ -10,9 +11,12 @@ import {
   type BankApp,
   type PhonePlatform,
 } from "@/shared/bank-requisites";
+import { buildViberUrl } from "@/shared/viber";
 import { CopyField } from "./CopyField";
 
-const { recipient, iban, taxId, purpose } = BANK_REQUISITES;
+const { recipient, iban, taxId } = BANK_REQUISITES;
+
+const BIG_BUTTON = "flex items-center justify-center min-h-16 px-4 rounded-xl text-xl font-bold";
 
 export function PaymentDetails({ platform, fallbackUrl }: { platform: PhonePlatform | null; fallbackUrl: string }) {
   const [orderRef, setOrderRef] = useState("");
@@ -28,9 +32,8 @@ export function PaymentDetails({ platform, fallbackUrl }: { platform: PhonePlatf
     <a
       key={bank.id}
       href={href}
-      className={`flex items-center justify-center min-h-16 px-4 rounded-xl text-xl font-bold ${
-        bank.primary ? "bg-green-600 text-white hover:bg-green-700" : "border-2 border-green-600 bg-white text-green-700 hover:bg-green-50"
-      }`}
+      style={{ backgroundColor: bank.bg, color: bank.fg }}
+      className={`${BIG_BUTTON} shadow-sm hover:opacity-90 active:opacity-80`}
     >
       {bank.name}
     </a>
@@ -45,16 +48,33 @@ export function PaymentDetails({ platform, fallbackUrl }: { platform: PhonePlatf
         <div className="font-semibold break-all">{iban}</div>
       </div>
 
+      <section>
+        <label htmlFor="orderRef" className="block text-2xl font-bold mb-1">
+          1. Номер замовлення
+        </label>
+        <p className="mb-2">Якщо не знаєте, залиште порожнім.</p>
+        <input
+          id="orderRef"
+          value={orderRef}
+          onChange={(e) => setOrderRef(cleanOrderRef(e.target.value))}
+          onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+          enterKeyHint="done"
+          autoComplete="off"
+          className="w-full min-h-14 px-4 rounded-xl border-2 border-gray-300 text-xl focus:outline-none focus:border-green-600"
+        />
+        <p className="mt-2">
+          Обов&apos;язкове призначення платежу ми вже заповнили: <strong>«{buildPurpose(orderRef)}»</strong>.
+        </p>
+      </section>
+
       {platform ? (
         <section>
-          <h2 className="text-2xl font-bold mb-1">Натисніть на свій банк</h2>
+          <h2 className="text-2xl font-bold mb-1">2. Натисніть на свій банк</h2>
           <p className="mb-4">Реквізити заповняться самі. Вам треба ввести лише суму.</p>
           <div className="space-y-3">
             {bankLinks.filter(({ bank }) => bank.primary).map(bankButton)}
             <details>
-              <summary className="flex items-center justify-center min-h-16 px-4 rounded-xl border-2 border-gray-300 text-xl font-bold cursor-pointer">
-                Інший банк
-              </summary>
+              <summary className={`${BIG_BUTTON} border-2 border-gray-300 cursor-pointer`}>Інший банк</summary>
               <div className="space-y-3 mt-3">
                 {bankLinks.filter(({ bank }) => !bank.primary).map(bankButton)}
                 <p>Немає вашого банку, наприклад Ощадбанку? Скопіюйте реквізити нижче.</p>
@@ -64,7 +84,7 @@ export function PaymentDetails({ platform, fallbackUrl }: { platform: PhonePlatf
         </section>
       ) : (
         <section>
-          <h2 className="text-2xl font-bold mb-1">Скануйте код у застосунку банку</h2>
+          <h2 className="text-2xl font-bold mb-1">2. Скануйте код у застосунку банку</h2>
           <p className="mb-4">Реквізити заповняться самі. Вам треба ввести лише суму.</p>
           {/* eslint-disable-next-line @next/next/no-img-element -- QR-код віддаємо без перестискання */}
           <img src="/oplata-qr.png" alt="QR-код з реквізитами для оплати" width={260} height={260} className="border border-gray-300 rounded-xl" />
@@ -72,23 +92,15 @@ export function PaymentDetails({ platform, fallbackUrl }: { platform: PhonePlatf
         </section>
       )}
 
-      <section>
-        <h2 className="text-2xl font-bold mb-1">Призначення платежу</h2>
-        <p>
-          Воно обов&apos;язкове. Ми вже заповнили: <strong>«{purpose}»</strong>.
+      <section className="bg-green-50 rounded-xl p-4">
+        <h2 className="text-2xl font-bold mb-1">3. Надішліть квитанцію</h2>
+        <p className="mb-3">
+          Після оплати надішліть, будь ласка, квитанцію або скріншот у Viber на номер{" "}
+          <strong className="whitespace-nowrap">{CONTACT.phoneDisplay}</strong>.
         </p>
-        <label htmlFor="orderRef" className="block mt-3 mb-1">
-          {platform
-            ? "За бажанням впишіть номер замовлення, а потім натисніть на свій банк вище:"
-            : "За бажанням впишіть номер замовлення:"}
-        </label>
-        <input
-          id="orderRef"
-          value={orderRef}
-          onChange={(e) => setOrderRef(cleanOrderRef(e.target.value))}
-          autoComplete="off"
-          className="w-full min-h-14 px-4 rounded-xl border-2 border-gray-300 text-xl focus:outline-none focus:border-green-600"
-        />
+        <a href={buildViberUrl(CONTACT.phone)} className={`${BIG_BUTTON} bg-[#7360f2] text-white shadow-sm hover:opacity-90 active:opacity-80`}>
+          Відкрити Viber
+        </a>
       </section>
 
       <section id="rekvizyty" className="scroll-mt-24">
@@ -101,10 +113,6 @@ export function PaymentDetails({ platform, fallbackUrl }: { platform: PhonePlatf
           <CopyField label="Призначення" value={buildPurpose(orderRef)} />
         </div>
       </section>
-
-      <p className="bg-green-50 rounded-xl p-4">
-        Після оплати надішліть нам, будь ласка, квитанцію або скріншот у Viber.
-      </p>
     </div>
   );
 }

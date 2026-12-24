@@ -62,6 +62,9 @@ export interface BankApp {
   name: string;
   /** Головні банки — великі кнопки, решта — у списку «Інший банк». */
   primary?: boolean;
+  /** Кольори кнопки в стилі банку: фон і текст (контраст тексту не нижче 4:1). */
+  bg: string;
+  fg: string;
   /** Адреса застосунку на iPhone, до якої дописуються реквізити. */
   iosPrefix?: string;
   /** Пакет застосунку в Google Play. */
@@ -77,14 +80,14 @@ export interface BankApp {
  * він таких посилань не приймає.
  */
 export const BANK_APPS: readonly BankApp[] = [
-  { id: "privat24", name: "Приват24", primary: true, iosPrefix: "https://www.privat24.ua/rd/send_qr/nbu/", androidPackage: "ua.privatbank.ap24" },
-  { id: "monobank", name: "monobank", primary: true, iosPrefix: "https://mbnk.app/qr/", androidPackage: "com.ftband.mono" },
-  { id: "raiffeisen", name: "Райффайзен Банк", iosPrefix: "https://my-raif.apps.raiffeisen.ua/qr?payload=", androidPackage: "ua.raiffeisen.myraif" },
-  { id: "abank", name: "А-Банк", iosPrefix: "abank24://bank.gov.ua/qr/", androidPackage: "ua.com.abank" },
-  { id: "otp", name: "ОТП Банк", iosPrefix: "otpbankua://payment/qr/", androidPackage: "ua.otpbank.android" },
-  { id: "pumb", name: "ПУМБ", androidPackage: "com.fuib.android.spot.online" },
-  { id: "sense", name: "Sense Bank", androidPackage: "ua.alfabank.mobile.android" },
-  { id: "ukrgasbank", name: "Укргазбанк", androidPackage: "com.ugb.app" },
+  { id: "privat24", name: "Приват24", primary: true, bg: "#013f58", fg: "#ffffff", iosPrefix: "https://www.privat24.ua/rd/send_qr/nbu/", androidPackage: "ua.privatbank.ap24" },
+  { id: "monobank", name: "monobank", primary: true, bg: "#000000", fg: "#ffffff", iosPrefix: "https://mbnk.app/qr/", androidPackage: "com.ftband.mono" },
+  { id: "raiffeisen", name: "Райффайзен Банк", bg: "#ffe700", fg: "#000000", iosPrefix: "https://my-raif.apps.raiffeisen.ua/qr?payload=", androidPackage: "ua.raiffeisen.myraif" },
+  { id: "abank", name: "А-Банк", bg: "#00d352", fg: "#000000", iosPrefix: "abank24://bank.gov.ua/qr/", androidPackage: "ua.com.abank" },
+  { id: "otp", name: "ОТП Банк", bg: "#37821b", fg: "#ffffff", iosPrefix: "otpbankua://payment/qr/", androidPackage: "ua.otpbank.android" },
+  { id: "pumb", name: "ПУМБ", bg: "#fa0019", fg: "#ffffff", androidPackage: "com.fuib.android.spot.online" },
+  { id: "sense", name: "Sense Bank", bg: "#2722ff", fg: "#ffffff", androidPackage: "ua.alfabank.mobile.android" },
+  { id: "ukrgasbank", name: "Укргазбанк", bg: "#0055b8", fg: "#ffffff", androidPackage: "com.ugb.app" },
 ];
 
 /** null — планшет чи комп'ютер: там замість кнопок банків показуємо QR-код. */
